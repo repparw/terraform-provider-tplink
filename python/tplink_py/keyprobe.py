@@ -8,8 +8,10 @@ import os
 
 from tplinkrouterc6u import TplinkRouterSG
 
+from tplink_py.capability import DEFAULT_TIMEOUT
 
-def probe(host: str, timeout: int = 30, router_class=TplinkRouterSG):
+
+def probe(host: str, timeout: int = DEFAULT_TIMEOUT, router_class=TplinkRouterSG):
     router = router_class(host, "", timeout=timeout)
     router._request_pwd_keys()
     router._request_auth_keys()
@@ -22,7 +24,7 @@ def probe(host: str, timeout: int = 30, router_class=TplinkRouterSG):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--host", default=os.getenv("TPLINK_HOST", "http://192.168.0.1"))
-    parser.add_argument("--timeout", type=int, default=30)
+    parser.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT)
     args = parser.parse_args(argv)
     if args.timeout <= 0:
         parser.error("--timeout must be positive")

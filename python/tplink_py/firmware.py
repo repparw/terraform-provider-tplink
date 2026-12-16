@@ -2,9 +2,10 @@
 from attrs import define
 from pyvider.data_sources import BaseDataSource, register_data_source
 from pyvider.resources.context import ResourceContext
-from pyvider.schema import PvsSchema, a_str, s_data_source
+from pyvider.schema import PvsSchema, s_data_source
 
 from tplink_py.common import provider
+from tplink_py.schema import attributes, option
 
 
 @define
@@ -14,9 +15,9 @@ class FirmwareConfig:
 
 @define
 class FirmwareState:
-    model: str
-    hardware_version: str
-    firmware_version: str
+    model: str = option("Router model name.")
+    hardware_version: str = option("Hardware revision.")
+    firmware_version: str = option("Firmware version string.")
 
 
 @register_data_source("tplink_firmware")
@@ -26,11 +27,7 @@ class Firmware(BaseDataSource):
 
     @classmethod
     def get_schema(cls) -> PvsSchema:
-        return s_data_source({
-            "model": a_str(computed=True),
-            "hardware_version": a_str(computed=True),
-            "firmware_version": a_str(computed=True),
-        })
+        return s_data_source(attributes(cls.state_class, cls.config_class))
 
     async def _validate_config(self, config: FirmwareConfig) -> list[str]:
         return []

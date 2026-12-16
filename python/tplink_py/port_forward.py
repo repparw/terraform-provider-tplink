@@ -1,30 +1,30 @@
 """Experimental port-forward resource backed by tplinkrouterc6u."""
+from typing import Literal
+
 from attrs import define
 from pyvider.resources import BaseResource, ResourceContext, register_resource
-from pyvider.schema import PvsSchema, a_bool, a_str, a_unknown, s_resource
+from pyvider.schema import PvsSchema, a_str, a_unknown, s_resource
 
 from tplink_py.common import matching_forward, provider
+from tplink_py.schema import attributes, choice_errors, option
+
+
+ForwardProtocol = Literal["TCP", "UDP", "ALL"]
 
 
 @define
 class PortForwardConfig:
-    name: str
-    ip: str
-    external_port: str
-    internal_port: str
-    protocol: str
-    enabled: bool = True
+    name: str = option("Unique rule name.", replace=True)
+    ip: str = option("Destination IPv4 address on the LAN.")
+    external_port: str = option("WAN port or ascending start-end range.")
+    internal_port: str = option("Single destination port on the LAN.")
+    protocol: ForwardProtocol = option("Transport protocol.", ignore_case=True)
+    enabled: bool = option("Whether the rule is active.", default=True)
 
 
 @define
-class PortForwardState:
-    id: str
-    name: str
-    ip: str
-    external_port: str
-    internal_port: str
-    protocol: str
-    enabled: bool
+class PortForwardState(PortForwardConfig):
+    id: str = option("Unique rule name.", kw_only=True)
 
 
 def state_from_rule(rule, configured_protocol=None):
@@ -71,22 +71,12 @@ class PortForward(BaseResource):
 
     @classmethod
     def get_schema(cls) -> PvsSchema:
-        return s_resource({
-            "id": a_str(computed=True),
-            "name": a_str(required=True, requires_replace=True),
-            "ip": a_str(required=True),
-            "external_port": a_str(required=True),
-            "internal_port": a_str(required=True),
-            "protocol": a_str(required=True),
-            "enabled": a_bool(optional=True, computed=True, default=True),
-        })
+        return s_resource(attributes(cls.state_class, cls.config_class, resource=True))
 
     async def _validate_config(self, config: PortForwardConfig) -> list[str]:
-        errors = []
+        errors = choice_errors(config)
         if not config.name.strip():
             errors.append("port forward name is required")
-        if config.protocol.upper() not in ("TCP", "UDP", "ALL"):
-            errors.append("protocol must be TCP, UDP or ALL")
         return errors
 
     async def _create(self, ctx, base_plan):

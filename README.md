@@ -122,6 +122,9 @@ pip install -e './python[test]'
 pytest -q python/tests
 ```
 
+After changing a provider field, run `python python/generate_docs.py`.
+Edit examples and operational guidance above the generated schema section.
+
 To generate `inventory.auto.tfvars` and `imports.tf` for existing DHCP
 reservations and port forwards:
 

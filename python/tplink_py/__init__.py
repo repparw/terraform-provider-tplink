@@ -11,10 +11,10 @@ import re
 from tplinkrouterc6u.common.exception import ClientError
 
 from pyvider.providers import BaseProvider, ProviderMetadata, register_provider
-from pyvider.schema import PvsSchema, a_bool, a_str, s_provider
 from tplinkrouterc6u import TplinkRouterSG
 
 from tplink_py import firmware, port_forward, wireless  # noqa: F401
+from tplink_py.capability import DEFAULT_TIMEOUT
 
 
 @register_provider("tplink")
@@ -52,7 +52,7 @@ class TPLinkProvider(BaseProvider):
             config.host, config.password,
             username=config.username,
             verify_ssl=not bool(config.tls_skip_verify),
-            timeout=int(config.timeout_seconds or 30),
+            timeout=int(config.timeout_seconds or DEFAULT_TIMEOUT),
             **pin_kwargs)
         # Do not evict a router GUI session merely for Terraform configure.
         # Authorize only when the first read/write actually needs the router.

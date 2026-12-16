@@ -1,84 +1,68 @@
 """Import-only AX23 radios. Raw wireless forms contain credentials."""
+from typing import Literal, get_args
 from urllib.parse import urlencode
 
-from attrs import define
+from attrs import define, fields
 from pyvider.data_sources import BaseDataSource, register_data_source
 from pyvider.resources import BaseResource, register_resource
-from pyvider.schema import a_bool, a_str, s_data_source, s_resource
+from pyvider.schema import s_data_source, s_resource
 
 from tplink_py.common import provider
+from tplink_py.schema import attributes, choice_errors, option, value_type
 
-
-FORMS = {band: f"admin/wireless?form=wireless_{band}" for band in ("2g", "5g")}
-FIELDS = {
-    "channel": "channel",
-    "channel_width": "htmode",
-    "transmit_power": "txpower",
-    "mu_mimo": "mu_mimo",
-    "airtime_fairness": "airtime_fairness",
-}
-FLAGS = {"mu_mimo", "airtime_fairness"}
+RadioBand = Literal["2g", "5g"]
+ChannelWidth = Literal["auto", "20", "40", "80"]
+TransmitPower = Literal["low", "middle", "high"]
+FORMS = {band: f"admin/wireless?form=wireless_{band}" for band in get_args(RadioBand)}
 
 
 @define
 class Band:
-    band: str
+    band: RadioBand = option("Radio band and import ID.", replace=True)
 
 
 @define
 class RadioConfig(Band):
-    channel: str | None = None
-    channel_width: str | None = None
-    transmit_power: str | None = None
-    mu_mimo: bool | None = None
-    airtime_fairness: bool | None = None
+    channel: str | None = option("Channel number or auto for automatic selection.",
+                                 default=None, wire="channel")
+    channel_width: ChannelWidth | None = option(
+        "Width in MHz. Only 5 GHz supports 80 MHz.", default=None, wire="htmode")
+    transmit_power: TransmitPower | None = option(
+        "Transmit power level.", default=None, wire="txpower")
+    mu_mimo: bool | None = option(
+        "Allow simultaneous transmissions to multiple clients.", default=None, wire="mu_mimo")
+    airtime_fairness: bool | None = option(
+        "Balance airtime across clients.", default=None, wire="airtime_fairness")
 
 
-@define
-class RadioState(Band):
-    channel: str
-    channel_width: str
-    transmit_power: str
-    mu_mimo: bool
-    airtime_fairness: bool
-
-
-def attributes(managed):
-    return {
-        name: (a_bool if name in FLAGS else a_str)(optional=managed, computed=True)
-        for name in FIELDS
-    }
+RADIO_FIELDS = tuple(f for f in fields(RadioConfig) if f.metadata["wire"])
 
 
 def validate(cfg):
-    if cfg.band not in FORMS:
-        return ["Radio band must be 2g or 5g"]
-    errors = []
+    errors = choice_errors(cfg)
     if cfg.channel not in (None, "auto"):
         channels = range(1, 15) if cfg.band == "2g" else (
             *range(36, 65, 4), *range(100, 145, 4), *range(149, 166, 4))
         if cfg.channel not in {str(n) for n in channels}:
             errors.append("Invalid channel for radio band")
-    widths = ("20", "40", "auto") if cfg.band == "2g" else ("20", "40", "80", "auto")
-    if cfg.channel_width is not None and cfg.channel_width not in widths:
-        errors.append("Invalid channel width for radio band")
-    if cfg.transmit_power not in (None, "low", "middle", "high"):
-        errors.append("Invalid transmit power")
+    if cfg.band == "2g" and cfg.channel_width == "80":
+        errors.append("Only 5 GHz supports 80 MHz")
     return errors
 
 
 def project(band, raw):
     values = {}
-    for name, key in FIELDS.items():
+    for attr in RADIO_FIELDS:
+        key = attr.metadata["wire"]
         value = raw.get(key)
         if not isinstance(value, str) or not value:
             raise RuntimeError(f"Missing or unsupported radio field: {key}")
-        if name in FLAGS:
+        if value_type(attr) is bool:
             if value not in ("on", "off"):
                 raise RuntimeError(f"Invalid radio flag: {key}")
             value = value == "on"
-        values[name] = value
-    state = RadioState(band, **values)
+        values[attr.name] = value
+    state = RadioConfig(band, **values)
     if validate(state):
         raise RuntimeError("Unsupported radio settings returned by router")
     return state
@@ -86,7 +70,7 @@ def project(band, raw):
 
 async def request(call, band, update=None):
     if band not in FORMS:
-        raise ValueError("Radio band must be 2g or 5g")
+        raise ValueError(f"Radio band must be one of {', '.join(FORMS)}")
     body = urlencode({"operation": "write", **update}) if update else "operation=read"
     try:
         if update:
@@ -116,14 +100,14 @@ async def read_radio(band):
 @register_data_source("tplink_wireless_radio")
 class WirelessRadioData(BaseDataSource):
     config_class = Band
-    state_class = RadioState
+    state_class = RadioConfig
 
     @classmethod
     def get_schema(cls):
-        return s_data_source({"band": a_str(required=True), **attributes(False)})
+        return s_data_source(attributes(cls.state_class, cls.config_class))
 
     async def _validate_config(self, config):
-        return [] if config.band in FORMS else ["Radio band must be 2g or 5g"]
+        return choice_errors(config)
 
     async def read(self, ctx):
         return await read_radio(ctx.config.band)
@@ -132,14 +116,11 @@ class WirelessRadioData(BaseDataSource):
 @register_resource("tplink_wireless_radio")
 class WirelessRadio(BaseResource):
     config_class = RadioConfig
-    state_class = RadioState
+    state_class = RadioConfig
 
     @classmethod
     def get_schema(cls):
-        return s_resource({
-            "band": a_str(required=True, requires_replace=True),
-            **attributes(True),
-        })
+        return s_resource(attributes(cls.state_class, cls.config_class, resource=True))
 
     async def _validate_config(self, config):
         return validate(config)
@@ -167,11 +148,12 @@ class WirelessRadio(BaseResource):
             before = await request(call, cfg.band)
             current = project(cfg.band, before)
             changes = {}
-            for name, key in FIELDS.items():
+            for attr in RADIO_FIELDS:
+                name, key = attr.name, attr.metadata["wire"]
                 wanted = getattr(cfg, name)
                 if wanted is None or wanted == getattr(current, name):
                     continue
-                if name in FLAGS:
+                if value_type(attr) is bool:
                     wanted = "on" if wanted else "off"
                 changes[key] = wanted
             if not changes:

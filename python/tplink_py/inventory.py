@@ -12,6 +12,8 @@ import tempfile
 
 from tplinkrouterc6u import TplinkRouterSG
 
+from tplink_py.capability import DEFAULT_TIMEOUT
+
 
 def hcl_string(value: str) -> str:
     """Quote a string without allowing Terraform template interpolation."""
@@ -146,7 +148,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dir", type=Path, default=Path("."))
     parser.add_argument("--host", default=os.getenv("TPLINK_HOST", "http://192.168.0.1"))
-    parser.add_argument("--timeout", type=int, default=30)
+    parser.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT)
     parser.add_argument("--dry-run", action="store_true", help="Read and validate, but do not write files")
     args = parser.parse_args(argv)
     if args.timeout <= 0:

@@ -3,9 +3,10 @@ from attrs import define
 from ipaddress import IPv4Address
 from macaddress import EUI48
 from pyvider.resources import BaseResource, ResourceContext, register_resource
-from pyvider.schema import PvsSchema, a_bool, a_str, a_unknown, s_resource
+from pyvider.schema import PvsSchema, a_str, a_unknown, s_resource
 
 from tplink_py.common import provider
+from tplink_py.schema import attributes, option
 
 
 def normalized_mac(mac):
@@ -15,19 +16,15 @@ def normalized_mac(mac):
 
 @define
 class DHCPConfig:
-    mac: str
-    ip: str
-    hostname: str = ""
-    enabled: bool = True
+    mac: str = option("Device MAC address in colon, dash or Cisco dotted format.")
+    ip: str = option("IPv4 address assigned to the device.")
+    hostname: str | None = option("Reservation hostname reported by the router.", default=None)
+    enabled: bool = option("Whether the reservation is active.", default=True)
 
 
 @define
-class DHCPState:
-    id: str
-    mac: str
-    ip: str
-    hostname: str
-    enabled: bool
+class DHCPState(DHCPConfig):
+    id: str = option("Normalized MAC address.", kw_only=True)
 
 
 def select_reservation(rows, mac):
@@ -68,13 +65,7 @@ class DHCPReservation(BaseResource):
 
     @classmethod
     def get_schema(cls) -> PvsSchema:
-        return s_resource({
-            "id": a_str(computed=True),
-            "mac": a_str(required=True),
-            "ip": a_str(required=True),
-            "hostname": a_str(optional=True, computed=True),
-            "enabled": a_bool(optional=True, computed=True, default=True),
-        })
+        return s_resource(attributes(cls.state_class, cls.config_class, resource=True))
 
     async def _validate_config(self, config: DHCPConfig) -> list[str]:
         errors = []
@@ -131,8 +122,8 @@ class DHCPReservation(BaseResource):
         if (cfg.ip == getattr(ctx.state, "ip", None)
                 and cfg.hostname == getattr(ctx.state, "hostname", None)
                 and cfg.enabled == getattr(ctx.state, "enabled", None)):
-            return DHCPState(normalized_mac(cfg.mac), cfg.mac, cfg.ip,
-                             cfg.hostname, cfg.enabled), None
+            return DHCPState(cfg.mac, cfg.ip, cfg.hostname, cfg.enabled,
+                             id=normalized_mac(cfg.mac)), None
         await provider().call(
             "update_ipv4_reservation", cfg.mac, ipaddr=cfg.ip,
             comment=cfg.hostname, enable=cfg.enabled)

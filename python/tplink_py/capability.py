@@ -1,6 +1,26 @@
-"""Provider configuration for current Pyvider's capability-composed schema."""
+"""Provider configuration for Pyvider's capability-composed schema."""
+from attrs import define
 from pyvider.capabilities import BaseCapability, register_capability
-from pyvider.schema import a_bool, a_num, a_str
+
+from tplink_py.schema import attributes, option
+
+
+DEFAULT_TIMEOUT = 30
+
+
+@define
+class RouterConfig:
+    host: str = option("Router management URL.")
+    password: str = option("Admin password. Supply it through a secret store.", sensitive=True)
+    username: str = option("Admin username.", default="admin")
+    tls_skip_verify: bool = option("Skip TLS certificate verification.", default=False)
+    timeout_seconds: int = option("Request timeout in seconds.", default=DEFAULT_TIMEOUT)
+    password_key_pin: str | None = option(
+        "SHA-256 hex fingerprint of the password RSA key's DER SubjectPublicKeyInfo. "
+        "A mismatch prevents login.", default=None)
+    auth_key_pin: str | None = option(
+        "SHA-256 hex fingerprint of the session RSA key's DER SubjectPublicKeyInfo. "
+        "A mismatch prevents login.", default=None)
 
 
 @register_capability("tplink_router")
@@ -10,20 +30,4 @@ class RouterCapability(BaseCapability):
 
     @staticmethod
     def get_schema_contribution():
-        return {
-            "host": a_str(required=True, description="Router management URL"),
-            "username": a_str(default="admin", optional=True),
-            "password": a_str(required=True, sensitive=True),
-            "tls_skip_verify": a_bool(default=False, optional=True),
-            "timeout_seconds": a_num(default=30, optional=True),
-            "password_key_pin": a_str(
-                optional=True, description=(
-                    "Optional SHA-256/DER SPKI pin for the password RSA key. "
-                    "Enroll from a trusted connection. A mismatch fails closed."
-                )),
-            "auth_key_pin": a_str(
-                optional=True, description=(
-                    "Optional SHA-256/DER SPKI pin for the session RSA key. "
-                    "Pin both keys to prevent independent key substitution."
-                )),
-        }
+        return attributes(RouterConfig, RouterConfig)
