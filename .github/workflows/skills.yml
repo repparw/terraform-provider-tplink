@@ -1,0 +1,48 @@
+name: Provider skills
+
+on:
+  pull_request:
+    paths:
+      - '.agents/skills/**'
+      - '.github/workflows/**'
+      - 'RELEASING.md'
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: python -m pip install PyYAML==6.0.3
+      - name: Check skill metadata and local links
+        shell: python
+        run: |
+          import re
+          from pathlib import Path
+
+          import yaml
+
+          root = Path.cwd()
+          for folder in (root / ".agents/skills").iterdir():
+              if not folder.is_dir():
+                  continue
+              entry = folder / "SKILL.md"
+              start, header, body = entry.read_text().split("---\n", 2)
+              meta = yaml.safe_load(header)
+              assert not start and body.strip(), f"{entry}: expected frontmatter and instructions"
+              assert meta.get("name") == folder.name, f"{entry}: name must match directory"
+              description = meta.get("description")
+              assert isinstance(description, str) and description.strip(), f"{entry}: missing description"
+              for link in re.findall(r"\]\(([^)]+)\)", body):
+                  if link.startswith(("#", "https://", "http://")):
+                      continue
+                  target = (folder / link.split("#", 1)[0]).resolve()
+                  assert target.is_relative_to(root) and target.is_file(), f"{entry}: invalid link {link}"
