@@ -2,7 +2,7 @@
 from typing import Literal, get_args
 from urllib.parse import urlencode
 
-from attrs import define, fields
+from attrs import asdict, define, fields
 from pyvider.data_sources import BaseDataSource, register_data_source
 from pyvider.resources import BaseResource, register_resource
 from pyvider.schema import s_data_source, s_resource
@@ -97,10 +97,15 @@ async def read_radio(band):
     return project(band, await request(provider().call, band))
 
 
+@define
+class RadioStatus(RadioConfig):
+    current_channel: str | None = option("Operating channel selected by the radio.", kw_only=True)
+
+
 @register_data_source("tplink_wireless_radio")
 class WirelessRadioData(BaseDataSource):
     config_class = Band
-    state_class = RadioConfig
+    state_class = RadioStatus
 
     @classmethod
     def get_schema(cls):
@@ -110,7 +115,11 @@ class WirelessRadioData(BaseDataSource):
         return choice_errors(config)
 
     async def read(self, ctx):
-        return await read_radio(ctx.config.band)
+        band = ctx.config.band
+        raw = await request(provider().call, band)
+        channel = raw.get("current_channel")
+        return RadioStatus(**asdict(project(band, raw)),
+                           current_channel=str(channel) if channel is not None else None)
 
 
 @register_resource("tplink_wireless_radio")

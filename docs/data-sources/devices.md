@@ -27,4 +27,6 @@ data "tplink_devices" "inventory" {}
 - `hostname` (String) Device hostname reported by the router.
 - `ip` (String) Assigned IPv4 address.
 - `mac` (String) Device MAC address.
+- `ap_name` (String) Serving access point name when available.
+- `band` (String) Wireless band when available.
 - `type` (String) Connection segment. Allowed values are wired, wifi, guest, iot, unknown.

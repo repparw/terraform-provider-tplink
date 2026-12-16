@@ -10,6 +10,8 @@ from tplink_py.capability import RouterCapability, RouterConfig
 from tplink_py.data_sources import Devices, Forwards, Reservations, Router
 from tplink_py.dhcp_reservation import DHCPReservation
 from tplink_py.firmware import Firmware
+from tplink_py.observations import SNAPSHOTS, NetworkData
+from tplink_py.settings import SETTINGS
 from tplink_py.port_forward import PortForward
 from tplink_py.schema import attribute
 from tplink_py.wireless import WirelessRadio, WirelessRadioData
@@ -47,8 +49,8 @@ def render(model, attributes):
 def pages():
     yield DOCS / "index.md", render(RouterConfig, RouterCapability.get_schema_contribution())
     for directory, components in (
-        ("resources", (DHCPReservation, PortForward, WirelessRadio)),
-        ("data-sources", (Devices, Firmware, Forwards, Reservations, Router, WirelessRadioData)),
+        ("resources", (DHCPReservation, PortForward, WirelessRadio, *SETTINGS)),
+        ("data-sources", (Devices, Firmware, Forwards, Reservations, Router, WirelessRadioData, NetworkData, *SNAPSHOTS)),
     ):
         for component in components:
             name = component._registered_name.removeprefix("tplink_")

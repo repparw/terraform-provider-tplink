@@ -68,13 +68,11 @@ def main():
         attrs = data["provider"]["block"]["attributes"]
         assert {"host", "password", "username", "tls_skip_verify", "timeout_seconds",
                 "password_key_pin", "auth_key_pin"} <= attrs.keys()
-        assert {"tplink_port_forward", "tplink_dhcp_reservation", "tplink_wireless_radio"} <= (
-            data["resource_schemas"].keys()
-        )
-        assert {"tplink_router", "tplink_firmware", "tplink_devices",
-                "tplink_dhcp_reservations", "tplink_port_forwards", "tplink_wireless_radio"} <= (
-            data["data_source_schemas"].keys()
-        )
+        for directory, key in (("resources", "resource_schemas"),
+                               ("data-sources", "data_source_schemas")):
+            documented = {"tplink_" + p.stem for p in (root / "docs" / directory).glob("*.md")}
+            actual = set(data[key])
+            assert documented and actual == documented, (key, actual ^ documented)
         print("Frozen provider schema verified with Terraform protocol 6")
 
 

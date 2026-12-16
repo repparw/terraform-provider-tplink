@@ -13,7 +13,7 @@ from tplinkrouterc6u.common.exception import ClientError
 from pyvider.providers import BaseProvider, ProviderMetadata, register_provider
 from tplinkrouterc6u import TplinkRouterSG
 
-from tplink_py import firmware, port_forward, wireless  # noqa: F401
+from tplink_py import firmware, observations, port_forward, settings, wireless  # noqa: F401
 from tplink_py.capability import DEFAULT_TIMEOUT
 
 

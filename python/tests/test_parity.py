@@ -89,19 +89,24 @@ def test_router_data_projection():
                  lan_macaddr="bb", cpu_usage=.2, mem_usage=.3,
                  clients_total=5, wired_total=1, wifi_clients_total=2,
                  guest_clients_total=1, iot_clients_total=1)
-    fake = Obj(call=AsyncMock(side_effect=[status, Obj(lan_ipv4_dhcp_enable=True)]))
+    ipv4 = Obj(lan_ipv4_dhcp_enable=True, wan_ipv4_netmask="255.255.0.0",
+               lan_ipv4_netmask="255.255.255.0", wan_ipv4_pridns="192.0.2.3", wan_ipv4_snddns=None)
+    fake = Obj(call=AsyncMock(side_effect=[status, ipv4]))
     with patch("tplink_py.data_sources.provider", return_value=fake):
         st = run(Router().read(None))
+    assert st.primary_dns == "192.0.2.3" and st.secondary_dns is None
+    assert st.lan_netmask == "255.255.255.0" and st.wan_netmask == "255.255.0.0"
     assert st.lan_dhcp_enabled
     assert st.iot_wireless_total == 1
     assert st.wan_ip == "192.0.2.2"
 
 
 def test_nested_data_sources_have_matching_keys():
-    for cls in (Devices, Reservations, Forwards):
+    for cls, names in ((Devices, {"devices"}), (Reservations, {"max_rules", "reservations"}),
+                       (Forwards, {"rules"})):
         schema = cls.get_schema().block.attributes
-        assert len(schema) == 1
-        assert next(iter(schema.values())).computed
+        assert all(attr.computed for attr in schema.values())
+        assert schema.keys() == names
 
 
 def test_replacement_flags_set():

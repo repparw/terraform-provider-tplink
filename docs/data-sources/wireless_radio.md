@@ -27,5 +27,6 @@ data "tplink_wireless_radio" "main" {
 - `airtime_fairness` (Boolean) Balance airtime across clients.
 - `channel` (String) Channel number or auto for automatic selection.
 - `channel_width` (String) Width in MHz. Only 5 GHz supports 80 MHz. Allowed values are auto, 20, 40, 80.
+- `current_channel` (String) Operating channel selected by the radio.
 - `mu_mimo` (Boolean) Allow simultaneous transmissions to multiple clients.
 - `transmit_power` (String) Transmit power level. Allowed values are low, middle, high.

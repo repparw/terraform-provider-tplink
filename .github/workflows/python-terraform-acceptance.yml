@@ -176,3 +176,4 @@ jobs:
           cp "$TPLINK_MOCK_STORE" before-destroy.json
           terraform destroy -auto-approve
           cmp before-destroy.json "$TPLINK_MOCK_STORE"
+          bash "$GITHUB_WORKSPACE/python/tests/parity.sh"

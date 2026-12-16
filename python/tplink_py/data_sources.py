@@ -27,6 +27,10 @@ class RouterState:
     lan_ip: str = option("LAN IPv4 address.")
     lan_mac: str = option("LAN interface MAC address.")
     lan_dhcp_enabled: bool = option("Whether the LAN DHCP server is enabled.")
+    wan_netmask: str | None = option("WAN IPv4 subnet mask.")
+    lan_netmask: str | None = option("LAN IPv4 subnet mask.")
+    primary_dns: str | None = option("Primary IPv4 DNS server.")
+    secondary_dns: str | None = option("Secondary IPv4 DNS server.")
     cpu_usage: float = option("CPU usage as a fraction of total capacity.")
     mem_usage: float = option("Memory usage as a fraction of total capacity.")
     devices_total: int = option("Total connected devices.")
@@ -60,6 +64,8 @@ class Router(BaseDataSource):
             lan_ip=s.lan_ipv4_addr or "",
             lan_mac=s.lan_macaddr or "",
             lan_dhcp_enabled=bool(v4.lan_ipv4_dhcp_enable),
+            wan_netmask=v4.wan_ipv4_netmask, lan_netmask=v4.lan_ipv4_netmask,
+            primary_dns=v4.wan_ipv4_pridns, secondary_dns=v4.wan_ipv4_snddns,
             cpu_usage=float(s.cpu_usage or 0),
             mem_usage=float(s.mem_usage or 0),
             devices_total=int(s.clients_total or 0),
@@ -78,6 +84,8 @@ class Device:
     hostname: str = option("Device hostname reported by the router.")
     ip: str = option("Assigned IPv4 address.")
     mac: str = option("Device MAC address.")
+    ap_name: str | None = option("Serving access point name when available.")
+    band: str | None = option("Wireless band when available.")
     type: Segment = option("Connection segment.")
 
 
@@ -110,13 +118,14 @@ class Devices(BaseDataSource):
             return "unknown"
 
         return DevicesState(devices=[
-            Device(d.hostname or "", d.ipaddr, d.macaddr, segment(d))
+            Device(d.hostname or "", d.ipaddr, d.macaddr, d.ap_name, d.type.get_band(), segment(d))
             for d in s.devices
         ])
 
 
 @define
 class ReservationsState:
+    max_rules: int | None = option("Reservation capacity when reported by firmware.")
     reservations: list[DHCPConfig] = option("Configured DHCP reservations.")
 
 
@@ -133,9 +142,9 @@ class Reservations(BaseDataSource):
         return []
 
     async def read(self, ctx: ResourceContext) -> ReservationsState:
-        rows = await provider().call("get_ipv4_reservations")
-        return ReservationsState(reservations=[
-            DHCPConfig(r.macaddr, r.ipaddr, r.hostname or "", r.enabled) for r in rows
+        info = await provider().call("get_ipv4_reservations_info")
+        return ReservationsState(max_rules=info.max_rules, reservations=[
+            DHCPConfig(r.macaddr, r.ipaddr, r.hostname or "", r.enabled) for r in info.reservations
         ])
 
 

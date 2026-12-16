@@ -28,10 +28,14 @@ data "tplink_router" "current" {}
 - `lan_dhcp_enabled` (Boolean) Whether the LAN DHCP server is enabled.
 - `lan_ip` (String) LAN IPv4 address.
 - `lan_mac` (String) LAN interface MAC address.
+- `lan_netmask` (String) LAN IPv4 subnet mask.
 - `mem_usage` (Number) Memory usage as a fraction of total capacity.
+- `primary_dns` (String) Primary IPv4 DNS server.
+- `secondary_dns` (String) Secondary IPv4 DNS server.
 - `wan_gateway` (String) WAN gateway address.
 - `wan_ip` (String) WAN IPv4 address.
 - `wan_mac` (String) WAN interface MAC address.
+- `wan_netmask` (String) WAN IPv4 subnet mask.
 - `wan_uptime` (Number) WAN connection uptime in seconds.
 - `wired_total` (Number) Wired clients.
 - `wireless_total` (Number) Wireless clients on host networks.

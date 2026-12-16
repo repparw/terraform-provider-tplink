@@ -57,9 +57,21 @@ between them, change the provider source address and re-run `init`.
 
 ## Supported functionality
 
-The development branch adds a [wireless radio data source](docs/data-sources/wireless_radio.md)
-and an [import-only radio resource](docs/resources/wireless_radio.md).
-Version 0.1.0 does not include them. Changing a radio can interrupt Wi-Fi.
+### Development branch
+
+The [resource reference](docs/resources) covers radio and network settings,
+DHCP service, VPN profiles and device assignments, access control, blacklist
+entries, and device isolation. The [data sources](docs/data-sources) also
+report mesh associations, Ethernet negotiation, DHCP leases, IPv6, and
+client statistics. These additions are outside v0.1.0.
+
+Import existing settings before applying. Destroy stops managing them.
+Destroying a blacklist entry removes it. Use a wired admin connection and
+check access policies before applying changes that could disconnect you.
+The new settings have mock write coverage. Only the 5 GHz MU-MIMO toggle
+has also been exercised on the AX23 among the new wireless writes.
+
+### Version 0.1.0
 
 - **Managed resources:** [DHCP reservations](docs/resources/dhcp_reservation.md)
   and [port-forwarding rules](docs/resources/port_forward.md).

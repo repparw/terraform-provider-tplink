@@ -20,6 +20,7 @@ data "tplink_dhcp_reservations" "all" {}
 
 ### Read-only
 
+- `max_rules` (Number) Reservation capacity when reported by firmware.
 - `reservations` (Set of objects) Configured DHCP reservations.
 
 ### Fields in `reservations`

@@ -62,7 +62,8 @@ def test_import_read_and_data_source_exclude_secrets(router):
     radio = WirelessRadio()
     assert asyncio.run(radio.read(ctx)) == ctx.state
     data = asyncio.run(WirelessRadioData().read(SimpleNamespace(config=Band("5g"))))
-    assert asdict(data) == asdict(ctx.state) == dict(
+    assert asdict(data) == {**asdict(ctx.state), "current_channel": "161"}
+    assert asdict(ctx.state) == dict(
         band="5g", channel="auto", channel_width="80", transmit_power="high",
         mu_mimo=True, airtime_fairness=False)
     assert router.writes == []
