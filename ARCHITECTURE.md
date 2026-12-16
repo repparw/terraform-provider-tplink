@@ -7,8 +7,7 @@ Decision date: 2026-11-02. Status: accepted.
 The sole implementation is a Python provider using **Pyvider 0.8.1** for
 Terraform Plugin Protocol 6. Its router backend is a pinned revision of the
 GPL-3.0-or-later `tplinkrouterc6u` SG client. It supports the Archer AX23
-v2.0 on firmware 1.1.2 Build 20250814. The provider implements two managed
-resources and five data sources. It does not implement a separate wire
+v2.0 on firmware 1.1.2 Build 20250814. The provider does not implement a separate wire
 protocol, process sidecar or Go fallback.
 
 The provider serializes access to one authenticated router session, performs

@@ -14,7 +14,7 @@ from pyvider.providers import BaseProvider, ProviderMetadata, register_provider
 from pyvider.schema import PvsSchema, a_bool, a_str, s_provider
 from tplinkrouterc6u import TplinkRouterSG
 
-from tplink_py import firmware, port_forward  # noqa: F401
+from tplink_py import firmware, port_forward, wireless  # noqa: F401
 
 
 @register_provider("tplink")
@@ -66,29 +66,35 @@ class TPLinkProvider(BaseProvider):
     async def call(self, method, *args, **kwargs):
         """Serialize use of the single router session across parallel resources."""
         async with self.lock:
-            if self.router is None:
-                raise RuntimeError("TP-Link provider has not been configured")
-            if not self._authenticated:
-                await self._authorize()
-            try:
-                return await asyncio.to_thread(
-                    getattr(self.router, method), *args, **kwargs)
-            except Exception as exc:
-                # The router ends sessions on idle expiry or eviction by
-                # another admin, answering HTTP 200 with errorcode "timeout":
-                # the request was rejected before execution, so a single
-                # re-authenticate-and-retry is safe (mirrors the Go client).
-                # Transport timeouts can occur after router writes succeed.
-                # Retry only an explicit router-reported session expiry.
-                if not (isinstance(exc, ClientError) and re.search(
-                    r"\berrorcode\s*[:=]?\s*['\"]?timeout\b",
-                    str(exc), flags=re.IGNORECASE,
-                )):
-                    raise
-                self._authenticated = False
-                await self._authorize()
-                return await asyncio.to_thread(
-                    getattr(self.router, method), *args, **kwargs)
+            return await self.call_locked(method, *args, **kwargs)
+
+    async def call_locked(self, method, *args, retry_session=True, **kwargs):
+        """Caller holds the session lock across a single call or a read/write/read."""
+        if self.router is None:
+            raise RuntimeError("TP-Link provider has not been configured")
+        if not self._authenticated:
+            await self._authorize()
+        try:
+            return await asyncio.to_thread(
+                getattr(self.router, method), *args, **kwargs)
+        except Exception as exc:
+            # The router ends sessions on idle expiry or eviction by
+            # another admin, answering HTTP 200 with errorcode "timeout":
+            # the request was rejected before execution, so a single
+            # re-authenticate-and-retry is safe (mirrors the Go client).
+            # Transport timeouts can occur after router writes succeed.
+            # Retry only an explicit router-reported session expiry.
+            if not (isinstance(exc, ClientError) and re.search(
+                r"\berrorcode\s*[:=]?\s*['\"]?timeout\b",
+                str(exc), flags=re.IGNORECASE,
+            )):
+                raise
+            self._authenticated = False
+            if not retry_session:
+                raise
+            await self._authorize()
+            return await asyncio.to_thread(
+                getattr(self.router, method), *args, **kwargs)
 
     async def close(self):
         if self.router is not None:

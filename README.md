@@ -57,6 +57,10 @@ between them, change the provider source address and re-run `init`.
 
 ## Supported functionality
 
+The development branch adds a [wireless radio data source](docs/data-sources/wireless_radio.md)
+and an [import-only radio resource](docs/resources/wireless_radio.md).
+Version 0.1.0 does not include them. Changing a radio can interrupt Wi-Fi.
+
 - **Managed resources:** [DHCP reservations](docs/resources/dhcp_reservation.md)
   and [port-forwarding rules](docs/resources/port_forward.md).
 - **Data sources:** [firmware](docs/data-sources/firmware.md),

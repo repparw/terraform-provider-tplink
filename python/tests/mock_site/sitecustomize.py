@@ -35,6 +35,26 @@ class FakeRouter:
     def logout(self):
         return None
 
+    def request(self, path, body):
+        from urllib.parse import parse_qsl
+        assert path in ("admin/wireless?form=wireless_2g", "admin/wireless?form=wireless_5g")
+        band = path[-2:]
+        db = read_db()
+        radio = db.setdefault(band, {
+            "channel": "auto", "htmode": "80" if band == "5g" else "20",
+            "txpower": "high", "airtime_fairness": "off", "mu_mimo": "off",
+            "psk_key": "mock-secret", "ssid": "mock-ssid", "enable": "on",
+        })
+        fields = dict(parse_qsl(body))
+        op = fields.pop("operation")
+        if op == "read":
+            return radio
+        assert op == "write" and fields
+        assert fields.keys() <= {"channel", "htmode", "txpower", "mu_mimo", "airtime_fairness"}
+        radio.update(fields)
+        db.setdefault("writes", []).append(fields)
+        write_db(db)
+
     def get_status(self):
         from tplinkrouterc6u.common.package_enum import Connection
         return SimpleNamespace(
