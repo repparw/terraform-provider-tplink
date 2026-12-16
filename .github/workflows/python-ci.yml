@@ -103,7 +103,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           repository: repparw/TP-Link-Archer-C6U
-          ref: 19cceb975ed3c1d3ce666e1b1dc2dda03899497e
+          ref: ea5a6d6ce7705e05161962b090af8273daac69ff
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
@@ -112,14 +112,12 @@ jobs:
       - run: python -m pytest -q test/test_dhcp_update.py
 
   upstream-sg-key-pinning:
-    # Test precisely the immutable library tag this provider installs.
-    # The separate fork PR #3 is not part of the dependency in pyproject.toml.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
         with:
           repository: repparw/TP-Link-Archer-C6U
-          ref: 588f74f57a35e3818deb40825c8788d0240a2f62
+          ref: ea5a6d6ce7705e05161962b090af8273daac69ff
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
