@@ -1,5 +1,5 @@
 {
   "repository": "repparw/TP-Link-Archer-C6U",
-  "ref": "refs/heads/fix/sg-provider-safety",
-  "commit": "3a8b315fd97befe3fa144b85666297b4b8315807"
+  "ref": "refs/heads/fix/provider-status-verification",
+  "commit": "b15e769357f050fd247a07d668de5733f82993a8"
 }

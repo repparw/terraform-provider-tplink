@@ -9,14 +9,14 @@ from check_dependency_pin import check  # noqa: E402
 
 def test_expected_sha_matches_python_dependency():
     lock = check(Path(__file__).resolve().parents[2], remote=False)
-    assert lock["commit"] == "3a8b315fd97befe3fa144b85666297b4b8315807"
+    assert lock["commit"] == "b15e769357f050fd247a07d668de5733f82993a8"
 
 
 def test_dependency_ref_mismatch_fails(tmp_path):
     python = tmp_path / "python"
     python.mkdir()
     (python / "dependency-lock.json").write_text(
-        '{"repository":"repparw/TP-Link-Archer-C6U","ref":"refs/heads/moved","commit":"3a8b315fd97befe3fa144b85666297b4b8315807"}'
+        '{"repository":"repparw/TP-Link-Archer-C6U","ref":"refs/heads/moved","commit":"b15e769357f050fd247a07d668de5733f82993a8"}'
     )
     (python / "pyproject.toml").write_text(
         '[project]\ndependencies = ["tplinkrouterc6u @ git+https://github.com/repparw/TP-Link-Archer-C6U.git@08a77c8e55142d91b9affef4ac91097a4a873bbd"]'

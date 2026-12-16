@@ -8,7 +8,9 @@ from tplinkrouterc6u import TplinkRouterSG
 
 from tplink_py import TPLinkProvider
 from tplink_py.observations import MeshClients, Nodes
-from tplink_py.settings import AccessControl, Block, BlockedDevice, DHCPServer, VPNClient
+from tplink_py.settings import (
+    AccessControl, Block, BlockedDevice, DHCPServer, Isolation, ServerConfig, Switch, VPNClient, VPNServer,
+)
 
 
 @pytest.fixture
@@ -45,4 +47,38 @@ def test_destroy_reports_collateral_blacklist_removal(client):
     with pytest.raises(RuntimeError, match="Inspect all entries"):
         asyncio.run(BlockedDevice()._delete_apply(Obj(state=Block(target["mac"]))))
     writes = [c for c in client.router.request.call_args_list if "operation=remove" in c.args[1]]
+    assert len(writes) == 1
+
+
+@pytest.mark.parametrize("protocol", ["openvpn", "pptp"])
+@pytest.mark.parametrize("form", [{}, {"enabled": None}, {"enabled": ""}, {"enabled": "unknown"}])
+def test_invalid_vpn_server_status_cannot_enter_state(client, protocol, form):
+    resource = VPNServer()
+    ctx = Obj(state=ServerConfig(True, protocol))
+    responses = [{"enabled": "on"}, {"enabled": "on"}, [], []]
+    responses[0 if protocol == "openvpn" else 1] = form
+    client.router.request.side_effect = responses * 2
+    with pytest.raises(RuntimeError, match="get_vpn_status"):
+        asyncio.run(resource.import_state(None, protocol))
+    with pytest.raises(RuntimeError, match="get_vpn_status"):
+        asyncio.run(resource.read(ctx))
+
+
+@pytest.mark.parametrize("form", [{}, {"enable": None}, {"enable": ""}, {"enable": "unknown"}])
+def test_unreadable_isolation_cannot_enter_state(client, form):
+    client.router.request.side_effect = [form, [], form, []]
+    resource = Isolation()
+    with pytest.raises(RuntimeError, match="Missing device isolation status"):
+        asyncio.run(resource.import_state(None, "router"))
+    with pytest.raises(RuntimeError, match="Missing device isolation status"):
+        asyncio.run(resource.read(Obj(state=Switch(True))))
+
+
+@pytest.mark.parametrize("desired", [False, True])
+def test_unreadable_isolation_write_is_not_confirmed_or_replayed(client, desired):
+    client.router.request.side_effect = [{"enable": not desired}, [], {}, {"enable": "unknown"}]
+    ctx = Obj(state=Switch(not desired), config=Switch(desired))
+    with pytest.raises(RuntimeError, match="set_device_isolation"):
+        asyncio.run(Isolation()._update_apply(ctx))
+    writes = [c for c in client.router.request.call_args_list if "operation=write" in c.args[1]]
     assert len(writes) == 1
