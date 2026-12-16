@@ -6,7 +6,7 @@ description: |-
 
 # tplink_mesh_clients (Data Source)
 
-Read client associations and backhaul statistics. Missing access point details can produce a partial snapshot.
+Read client associations and backhaul statistics. Unsupported access point details are omitted. A timeout fails the read.
 
 ## Example Usage
 

@@ -9,7 +9,7 @@ from attrs import asdict
 from tplink_py.observations import VPNClientData
 from tplink_py.settings import (
     SETTINGS, AccessConfig, AccessControl, BlockedDevice, ClientConfig, Network, NetworkConfig,
-    VPNClient, network_state,
+    Assignment, VPNClient, VPNDevice, network_state,
 )
 
 
@@ -36,10 +36,11 @@ def test_policy_drift_aborts_before_write():
 
 
 def test_policy_selected_before_enabling_and_no_replay():
-    call = AsyncMock(side_effect=[Obj(enable=False, mode="whitelist"), None, None,
+    call = AsyncMock(side_effect=[Obj(enable=False, mode="whitelist"), None,
+                                 Obj(enable=False, mode="blacklist"), None,
                                  Obj(enable=True, mode="blacklist")])
     update(AccessControl(), AccessConfig(False, "whitelist"), AccessConfig(True, "blacklist"), call)
-    assert [c.kwargs for c in call.await_args_list[1:3]] == [
+    assert [c.kwargs for c in call.await_args_list[1::2]] == [
         {"mode": "blacklist", "retry_session": False}, {"enable": True, "retry_session": False}]
 
 
@@ -90,3 +91,45 @@ def test_cross_band_side_effect_is_detected_without_exposing_key():
 @pytest.mark.parametrize("ssid", ["", "é" * 17, "bad\nname"])
 def test_ssid_byte_length_and_control_characters(ssid):
     assert asyncio.run(Network().validate(NetworkConfig("host_5g", ssid=ssid)))
+
+
+@pytest.mark.parametrize("enable", [True, False])
+def test_ignored_policy_prerequisite_stops_before_next_write(enable):
+    old = AccessConfig(not enable, "whitelist")
+    call = AsyncMock(return_value=Obj(enable=old.enabled, mode=old.mode))
+    with pytest.raises(RuntimeError, match="did not retain"):
+        update(AccessControl(), old, AccessConfig(enable, "blacklist"), call)
+    writes = [c.kwargs for c in call.await_args_list if c.args[0] == "set_access_control"]
+    expected = {"mode": "blacklist"} if enable else {"enable": False}
+    assert writes == [{**expected, "retry_session": False}]
+
+
+@pytest.mark.parametrize("enable", [True, False])
+def test_ignored_vpn_prerequisite_stops_before_next_write(enable):
+    old = ClientConfig(not enable, "one")
+    profiles = [Obj(id="one", active=True), Obj(id="two", active=False)]
+    call = AsyncMock(return_value=Obj(enabled=old.enabled, servers=profiles))
+    with pytest.raises(RuntimeError, match="did not retain"):
+        update(VPNClient(), old, ClientConfig(enable, "two"), call)
+    writes = [c.args for c in call.await_args_list if c.args[0].startswith("set_")]
+    assert writes == ([("set_vpn_client_server", "two", True)] if enable else [("set_vpn_client", False)])
+
+
+def test_missing_vpn_device_is_absent_only_during_refresh():
+    state = Assignment(True, "02-00-00-00-00-01")
+    client = Obj(call=AsyncMock(return_value=Obj(devices=[])))
+    with patch("tplink_py.settings.provider", return_value=client):
+        assert asyncio.run(VPNDevice().read(Obj(state=state))) is None
+        with pytest.raises(ValueError, match="No existing setting"):
+            asyncio.run(VPNDevice().import_state(None, state.mac))
+    with pytest.raises(RuntimeError, match="disappeared"):
+        update(VPNDevice(), state, Assignment(False, state.mac), client.call)
+    assert all(c.args == ("get_vpn_client_status",) for c in client.call.await_args_list)
+
+
+def test_duplicate_vpn_devices_fail_refresh():
+    state = Assignment(True, "02-00-00-00-00-01")
+    client = Obj(call=AsyncMock(return_value=Obj(devices=[Obj(macaddr=state.mac)] * 2)))
+    with patch("tplink_py.settings.provider", return_value=client):
+        with pytest.raises(RuntimeError, match="Duplicate"):
+            asyncio.run(VPNDevice().read(Obj(state=state)))

@@ -6,7 +6,7 @@ description: |-
 
 # tplink_mesh_nodes (Data Source)
 
-Read the mesh topology. The library can return an empty set if mesh discovery fails.
+Read the mesh topology. A timeout fails the read. The next refresh retries discovery.
 
 ## Example Usage
 

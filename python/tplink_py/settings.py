@@ -36,7 +36,10 @@ class Setting(BaseResource):
     async def import_state(self, ctx, import_id):
         if not self.identity and import_id != "router":
             raise ValueError("Import this setting using router")
-        return await self.fetch(provider().call, import_id)
+        state = await self.fetch(provider().call, import_id)
+        if state is None:
+            raise ValueError("No existing setting for this import ID")
+        return state
 
     async def read(self, ctx):
         if ctx.state is None:
@@ -57,6 +60,8 @@ class Setting(BaseResource):
         async with client.lock:
             call = client.call_locked
             current = await self.fetch(call, self.key(cfg))
+            if current is None:
+                raise RuntimeError("Setting disappeared since planning. Refresh and replan.")
             changes = {f.name: getattr(cfg, f.name) for f in fields(type(cfg))
                        if getattr(cfg, f.name) is not None and getattr(cfg, f.name) != getattr(current, f.name)}
             if not changes:
@@ -65,10 +70,13 @@ class Setting(BaseResource):
                 raise RuntimeError("Setting changed since planning. Refresh and replan.")
             desired = evolve(current, **changes)
             await self.write(call, current, desired)
-            actual = await self.fetch(call, self.key(cfg))
-            if actual != desired:
-                raise RuntimeError("Router did not retain the requested settings. Refresh before retrying.")
-            return actual, None
+            return await self.verify(call, desired), None
+
+    async def verify(self, call, expected):
+        actual = await self.fetch(call, self.key(expected))
+        if actual != expected:
+            raise RuntimeError("Router did not retain the requested settings. Refresh before retrying.")
+        return actual
 
 
 @register_resource("tplink_dhcp_server")
@@ -123,9 +131,13 @@ class AccessControl(Setting):
         # Select the policy before enabling it, or disable before changing policy.
         if old.enabled and not new.enabled:
             await safe_call(call, "set_access_control", enable=False, retry_session=False)
+            if old.mode != new.mode:
+                await self.verify(call, evolve(old, enabled=False))
         if old.mode != new.mode:
             await safe_call(call, "set_access_control", mode=new.mode, retry_session=False)
         if not old.enabled and new.enabled:
+            if old.mode != new.mode:
+                await self.verify(call, evolve(new, enabled=False))
             await safe_call(call, "set_access_control", enable=True, retry_session=False)
 
 
@@ -189,9 +201,13 @@ class VPNClient(Setting):
                 raise ValueError("Expected exactly one matching VPN profile")
         if old.enabled and not new.enabled:
             await safe_call(call, "set_vpn_client", False, retry_session=False)
+            if old.server_id != new.server_id:
+                await self.verify(call, evolve(old, enabled=False))
         if new.server_id != old.server_id:
             await safe_call(call, "set_vpn_client_server", target, bool(new.server_id), retry_session=False)
         if not old.enabled and new.enabled:
+            if old.server_id != new.server_id:
+                await self.verify(call, evolve(new, enabled=False))
             await safe_call(call, "set_vpn_client", True, retry_session=False)
 
 
@@ -212,9 +228,9 @@ class VPNDevice(Setting):
         mac = normalized_mac(key)
         s = await safe_call(call, "get_vpn_client_status")
         rows = [d for d in s.devices if normalized_mac(d.macaddr) == mac]
-        if len(rows) != 1:
-            raise RuntimeError("Expected one existing VPN device for this MAC")
-        return Assignment(rows[0].enabled, key)
+        if len(rows) > 1:
+            raise RuntimeError("Duplicate VPN devices for this MAC")
+        return Assignment(rows[0].enabled, key) if rows else None
 
     async def write(self, call, old, new):
         await safe_call(call, "set_vpn_client_device", new.mac, new.enabled, retry_session=False)
@@ -284,9 +300,12 @@ class BlockedDevice(BaseResource):
             call = client.call_locked
             mac = ctx.state.mac
             if await self.lookup(call, mac):
-                await safe_call(call, "unblock_device", mac, retry_session=False)
-                if await self.lookup(call, mac):
-                    raise RuntimeError("Blacklist entry remained after deletion")
+                try:
+                    await call("unblock_device", mac, retry_session=False)
+                except Exception:
+                    raise RuntimeError(
+                        "Blacklist removal could not be verified. Inspect all entries before retrying."
+                    ) from None
 
 
 NetworkID = Literal["host_2g", "host_5g", "guest_2g", "guest_5g", "iot_2g", "iot_5g"]

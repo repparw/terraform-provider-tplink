@@ -73,6 +73,23 @@ assert data["vpn_server"]["openvpn_enabled"]
 assert data["vpn_client"]["devices"][0]["enabled"]
 assert [s["id"] for s in data["vpn_client"]["servers"] if s["active"]] == ["two"]
 PY
+# Simulate removal of an imported VPN device through the router UI.
+python - <<'PYTEST'
+import json, os
+from pathlib import Path
+store = Path(os.environ["TPLINK_MOCK_STORE"])
+rows = json.loads(store.read_text())
+key, = [k for k in rows if "form=vpn_user_list" in k]
+assert len(rows[key]) == 1
+rows[key] = []
+store.write_text(json.dumps(rows))
+PYTEST
+"$CLI" apply -refresh-only -auto-approve
+"$CLI" state list > refreshed.txt
+if grep -Fxq 'tplink_vpn_client_device.test' refreshed.txt; then
+  echo "Externally deleted VPN device remained in state" >&2
+  exit 1
+fi
 cp "$TPLINK_MOCK_STORE" before.json
 "$CLI" destroy -auto-approve
 python - <<'PY'

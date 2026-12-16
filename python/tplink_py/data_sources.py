@@ -26,7 +26,7 @@ class RouterState:
     wan_uptime: int = option("WAN connection uptime in seconds.")
     lan_ip: str = option("LAN IPv4 address.")
     lan_mac: str = option("LAN interface MAC address.")
-    lan_dhcp_enabled: bool = option("Whether the LAN DHCP server is enabled.")
+    lan_dhcp_enabled: bool | None = option("Whether the LAN DHCP server is enabled.")
     wan_netmask: str | None = option("WAN IPv4 subnet mask.")
     lan_netmask: str | None = option("LAN IPv4 subnet mask.")
     primary_dns: str | None = option("Primary IPv4 DNS server.")
@@ -63,7 +63,7 @@ class Router(BaseDataSource):
             wan_uptime=int(s.wan_ipv4_uptime or 0),
             lan_ip=s.lan_ipv4_addr or "",
             lan_mac=s.lan_macaddr or "",
-            lan_dhcp_enabled=bool(v4.lan_ipv4_dhcp_enable),
+            lan_dhcp_enabled=v4.lan_ipv4_dhcp_enable,
             wan_netmask=v4.wan_ipv4_netmask, lan_netmask=v4.lan_ipv4_netmask,
             primary_dns=v4.wan_ipv4_pridns, secondary_dns=v4.wan_ipv4_snddns,
             cpu_usage=float(s.cpu_usage or 0),

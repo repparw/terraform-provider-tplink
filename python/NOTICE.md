@@ -2,7 +2,7 @@
 
 This directory contains the active Python provider implementation
 under GPL-3.0-or-later. It depends on the GPL-3.0-or-later
-`tplinkrouterc6u` router library, pinned by the immutable `ea5a6d6ce7705e05161962b090af8273daac69ff` commit in `pyproject.toml`.
+`tplinkrouterc6u` router library, pinned by the immutable `3a8b315fd97befe3fa144b85666297b4b8315807` commit in `pyproject.toml`.
 
 The retired Go implementation was distributed under MIT and remains available
 under those original terms in Git history. The active provider and repository
@@ -10,7 +10,7 @@ are GPL-3.0-or-later. Historical MIT permissions are not revoked.
 
 The corresponding Python provider source is under `python/` in this repository.
 The pinned Python router library source is available at:
-https://github.com/repparw/TP-Link-Archer-C6U/tree/ea5a6d6ce7705e05161962b090af8273daac69ff
+https://github.com/repparw/TP-Link-Archer-C6U/tree/3a8b315fd97befe3fa144b85666297b4b8315807
 
 Pyvider itself is Apache-2.0. Other third-party dependencies retain their own licenses. The release process
 builds per-platform corresponding-source ZIPs with dependency source archives,

@@ -6,7 +6,7 @@ description: |-
 
 # tplink_blocked_device (Resource)
 
-Manage a blacklist entry by MAC. Enforcement depends on the access control mode. Destroy removes the entry. Avoid concurrent edits because the router deletes rows by index.
+Manage a blacklist entry by MAC. Enforcement depends on the access control mode. Destroy removes the entry. The router deletes rows by index. Avoid concurrent edits. If verification fails, inspect all remaining entries before retrying. The provider cannot undo a conflicting deletion.
 
 ## Example Usage
 
