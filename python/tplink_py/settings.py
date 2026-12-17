@@ -1,4 +1,5 @@
 """Existing router settings. Import adopts a setting and destroy forgets it."""
+from types import SimpleNamespace
 from typing import Literal, get_args
 from urllib.parse import urlencode
 
@@ -213,7 +214,7 @@ class VPNClient(Setting):
 
 @define
 class Assignment(Switch):
-    mac: str = option("MAC address of an existing VPN device and import ID.", replace=True)
+    mac: str = option("MAC address of an existing VPN device and import ID.")
 
 
 @register_resource("tplink_vpn_client_device")
@@ -223,6 +224,21 @@ class VPNDevice(Setting):
 
     async def _validate_config(self, config):
         return mac_errors(config.mac)
+
+    async def _update(self, ctx, base_plan):
+        if (ctx.state is not None and ctx.config is not None
+                and normalized_mac(ctx.config.mac) != normalized_mac(ctx.state.mac)):
+            ctx.require_replace("mac")
+        return base_plan, None
+
+    async def _update_apply(self, ctx):
+        if (ctx.state is not None and ctx.config is not None
+                and not mac_errors(ctx.config.mac) and not mac_errors(ctx.state.mac)
+                and ctx.config.mac != ctx.state.mac
+                and normalized_mac(ctx.config.mac) == normalized_mac(ctx.state.mac)):
+            aligned = evolve(ctx.state, mac=ctx.config.mac)
+            ctx = SimpleNamespace(state=aligned, config=ctx.config)
+        return await super()._update_apply(ctx)
 
     async def fetch(self, call, key):
         mac = normalized_mac(key)
@@ -356,7 +372,7 @@ class Network(Setting):
     async def _validate_config(self, config):
         errors = choice_errors(config)
         if config.ssid is not None and (not 1 <= len(config.ssid.encode()) <= 32 or
-                                        any(ord(c) < 32 for c in config.ssid)):
+                                        any(ord(c) < 32 or ord(c) == 127 for c in config.ssid)):
             errors.append("SSID must contain 1 to 32 UTF-8 bytes without control characters")
         if config.enabled and config.security == "open":
             errors.append("Cannot enable an open wireless network")

@@ -31,4 +31,4 @@ terraform import tplink_vpn_client_device.example 02-00-00-00-00-01
 ### Required
 
 - `enabled` (Boolean) Whether this service is enabled.
-- `mac` (String) MAC address of an existing VPN device and import ID. Changing this value requires replacement.
+- `mac` (String) MAC address of an existing VPN device and import ID.

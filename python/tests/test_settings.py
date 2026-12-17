@@ -88,7 +88,7 @@ def test_cross_band_side_effect_is_detected_without_exposing_key():
     assert write.kwargs == {"retry_session": False}
 
 
-@pytest.mark.parametrize("ssid", ["", "é" * 17, "bad\nname"])
+@pytest.mark.parametrize("ssid", ["", "é" * 17, "bad\nname", "bad\x7fname"])
 def test_ssid_byte_length_and_control_characters(ssid):
     assert asyncio.run(Network().validate(NetworkConfig("host_5g", ssid=ssid)))
 
@@ -133,3 +133,27 @@ def test_duplicate_vpn_devices_fail_refresh():
     with patch("tplink_py.settings.provider", return_value=client):
         with pytest.raises(RuntimeError, match="Duplicate"):
             asyncio.run(VPNDevice().read(Obj(state=state)))
+
+
+def test_vpn_device_mac_spelling_update_does_not_write_or_replace():
+    old = Assignment(True, "02:00:00:00:00:01")
+    new = Assignment(True, "02-00-00-00-00-01")
+    replaced = []
+    plan_ctx = Obj(state=old, config=new, require_replace=replaced.append)
+    asyncio.run(VPNDevice()._update(plan_ctx, {}))
+    assert replaced == []
+    call = AsyncMock(return_value=Obj(devices=[Obj(macaddr="02-00-00-00-00-01", enabled=True)]))
+    state, _ = update(VPNDevice(), old, new, call)
+    assert state == new
+    assert [c.args[0] for c in call.await_args_list] == ["get_vpn_client_status"]
+
+
+def test_vpn_device_different_mac_requires_replace_and_rejects_update():
+    old = Assignment(True, "02-00-00-00-00-01")
+    other = Assignment(True, "02-00-00-00-00-02")
+    replaced = []
+    plan_ctx = Obj(state=old, config=other, require_replace=replaced.append)
+    asyncio.run(VPNDevice()._update(plan_ctx, {}))
+    assert replaced == ["mac"]
+    with pytest.raises(ValueError, match="Invalid setting update"):
+        update(VPNDevice(), old, other, AsyncMock())
