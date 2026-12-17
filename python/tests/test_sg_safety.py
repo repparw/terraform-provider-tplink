@@ -7,7 +7,7 @@ import pytest
 from tplinkrouterc6u import TplinkRouterSG
 
 from tplink_py import TPLinkProvider
-from tplink_py.observations import MeshClients, Nodes
+from tplink_py.observations import MeshClients, Nodes, VPNServerData
 from tplink_py.settings import (
     AccessControl, Block, BlockedDevice, DHCPServer, Isolation, ServerConfig, Switch, VPNClient, VPNServer,
 )
@@ -82,3 +82,9 @@ def test_unreadable_isolation_write_is_not_confirmed_or_replayed(client, desired
         asyncio.run(Isolation()._update_apply(ctx))
     writes = [c for c in client.router.request.call_args_list if "operation=write" in c.args[1]]
     assert len(writes) == 1
+
+
+def test_vpn_data_source_counts_pptp_when_openvpn_is_empty(client):
+    client.router.request.side_effect = [{"enabled": "off"}, {"enabled": "on"}, {}, {"list": [{}, {}]}]
+    state = asyncio.run(VPNServerData().read(None))
+    assert (state.openvpn_clients, state.pptp_clients) == (0, 2)
