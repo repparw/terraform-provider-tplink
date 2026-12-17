@@ -6,7 +6,7 @@ license = "GPL-3.0-or-later"
 requires-python = ">=3.11"
 dependencies = [
   "pyvider==0.8.1",
-  "tplinkrouterc6u @ git+https://github.com/repparw/TP-Link-Archer-C6U.git@062d57359f1a022e8747120598e9864856a9db4c",
+  "tplinkrouterc6u @ git+https://github.com/repparw/TP-Link-Archer-C6U.git@ee8072fa8977bdbf8ae39e60dc7b835372ba94b1",
 ]
 
 [project.scripts]

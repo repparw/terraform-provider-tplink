@@ -13,24 +13,18 @@ history.
 - Frozen Linux binary requires a compatible glibc loader. Stock NixOS needs
   `programs.nix-ld.enable = true;` and any required dynamic libraries such
   as `libz` available to nix-ld. A standalone NixOS packaging option is open.
-- The [pinned library](python/dependency-lock.json) includes both
-  SG RSA public-key pin checks, and CI tests that specific commit. Correct pins
-  and wrong password/authentication pins were hardware-validated on AX23 v2.
-  A missing pin API or mismatched key fails closed.
 - The provider only retries explicit router-reported session expiry. Unknown
   network timeouts are not retried, as writes may already have succeeded.
 - Passive-first auto-detection is not in the Python release. AX23 uses SG
   explicitly and avoids legacy credential-based probing.
 
-## Before the first release
+## Before release
 
 1. Run `python python/check_dependency_pin.py` to confirm the pinned
    Python-library commit still resolves to the reviewed SHA in
    `python/dependency-lock.json`. Keep the matching source available.
-2. Preserve the successful hardware pinning test evidence. Recheck pinning
-   after any router firmware, dependency or key change with
-   `python -m tplink_py.keyprobe` over a trusted connection. Compare the
-   fingerprints independently before enrolling pins; never hardcode values.
+2. Check that Terraform and OpenTofu reject both removed RSA pin arguments
+   during the virtual router acceptance run.
 3. Keep `docs/` and `examples/` in sync with the Python provider schema and the new Python inventory generator.
 4. Review the CI-produced, per-platform `tplink-provider-sources_*.zip` archives.
    The automated `python/verify_release_sources.py` gate checks archive integrity,

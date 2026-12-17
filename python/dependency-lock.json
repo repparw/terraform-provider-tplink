@@ -1,5 +1,5 @@
 {
   "repository": "repparw/TP-Link-Archer-C6U",
-  "ref": "refs/heads/fix/provider-vpn-counts",
-  "commit": "062d57359f1a022e8747120598e9864856a9db4c"
+  "ref": "refs/heads/fix/provider-session-expiry",
+  "commit": "ee8072fa8977bdbf8ae39e60dc7b835372ba94b1"
 }

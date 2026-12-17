@@ -31,27 +31,6 @@ source archive and license inventory for each platform. Release publication
 is blocked when a dependency source archive cannot be obtained; review the
 resulting archive and license evidence before the first public release.
 
-## RSA public-key pinning
-
-The retired Go `cmd/keyprobe` has been replaced by a Python read-only
-probe. Run `python -m tplink_py.keyprobe --host http://192.168.0.1`
-over a trusted connection and separately verify the fingerprints before
-configuring `password_key_pin` and `auth_key_pin`. The command reads
-the two public RSA keys without authenticating.
-
-The provider schema exposes optional `password_key_pin` and `auth_key_pin`
-attributes, equivalent to the originally verified RSA
-pre-authentication SPKI fingerprints. The pins must be enrolled over a trusted
-connection. They are intentionally optional; configuring them against a Python
-library without SG pin verification fails closed instead of silently ignoring
-them.
-
-CI checks that the branch in `dependency-lock.json` still points to the
-pinned commit and tests both SG key checks against that revision.
-Correctly pinned login and mismatched password/authentication pins were checked
-on the AX23. In each mismatch case authorization failed before session setup.
-No router I/O occurs during provider configuration.
-
 ## Read-only router inventory for OpenTofu
 
 The replacement for `cmd/tfinventory` uses the pinned Python SG client and
@@ -62,7 +41,6 @@ and must remain gitignored.
 ```sh
 . .venv/bin/activate
 export TPLINK_PASSWORD='...'
-# Optionally supply trusted fingerprints via TPLINK_PASSWORD_KEY_PIN / TPLINK_AUTH_KEY_PIN
 python -m tplink_py.inventory --dry-run --dir /path/to/nix/infra/router
 python -m tplink_py.inventory --dir /path/to/nix/infra/router
 ```

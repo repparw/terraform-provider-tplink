@@ -29,6 +29,18 @@ resource "tplink_wireless_network" "test" {
   security = "wpa2_wpa3"
 }
 HCL
+# Both CLIs skip provider validation unless a resource uses it.
+cp main.tf original.tf.tmp
+for pin in password_key_pin auth_key_pin; do
+  sed "/^provider \"tplink\" {/a\  $pin = \"obsolete\"" original.tf.tmp > main.tf
+  if "$CLI" validate -no-color > diagnostic.txt 2>&1; then
+    echo "Unexpectedly accepted $pin" >&2
+    exit 1
+  fi
+  grep -Fq 'Unsupported argument' diagnostic.txt
+  grep -Fq "$pin" diagnostic.txt
+done
+mv original.tf.tmp main.tf
 for setting in dhcp_server access_control device_isolation vpn_client; do
   "$CLI" import "tplink_${setting}.test" router
 done

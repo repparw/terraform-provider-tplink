@@ -61,3 +61,14 @@ def test_private_file_permissions(tmp_path: Path):
     write_private(output, "test")
     assert output.read_text() == "test"
     assert output.stat().st_mode & 0o777 == 0o600
+
+
+@pytest.mark.parametrize("name", ["TPLINK_PASSWORD_KEY_PIN", "TPLINK_AUTH_KEY_PIN"])
+def test_inventory_rejects_obsolete_pins_before_login(monkeypatch, capsys, name):
+    from tplink_py import inventory
+
+    monkeypatch.setenv(name, "unused")
+    monkeypatch.setattr(inventory, "read_router", lambda *args: pytest.fail("unexpected login"))
+    with pytest.raises(SystemExit):
+        inventory.main(["--dry-run"])
+    assert name in capsys.readouterr().err

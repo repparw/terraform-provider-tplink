@@ -15,12 +15,6 @@ class RouterConfig:
     username: str = option("Admin username.", default="admin")
     tls_skip_verify: bool = option("Skip TLS certificate verification.", default=False)
     timeout_seconds: int = option("Request timeout in seconds.", default=DEFAULT_TIMEOUT)
-    password_key_pin: str | None = option(
-        "SHA-256 hex fingerprint of the password RSA key's DER SubjectPublicKeyInfo. "
-        "A mismatch prevents login.", default=None)
-    auth_key_pin: str | None = option(
-        "SHA-256 hex fingerprint of the session RSA key's DER SubjectPublicKeyInfo. "
-        "A mismatch prevents login.", default=None)
 
 
 @register_capability("tplink_router")

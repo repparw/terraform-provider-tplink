@@ -12,8 +12,7 @@ protocol, process sidecar or Go fallback.
 
 The provider serializes access to one authenticated router session, performs
 read-back verification after writes, and distinguishes explicit router
-session expiry from uncertain network errors. Optional RSA public-key pins
-reject substituted authentication keys before login.
+session expiry from uncertain network errors.
 
 The CLI is frozen with PyInstaller separately on Linux amd64, macOS arm64 and
 Windows amd64. Native release archives are tested via offline Terraform
@@ -27,8 +26,8 @@ The earlier native Go client was a useful independent protocol verification
 and supported initial router adoption. However, maintaining a separate SG
 crypto implementation, the equivalent resource schema, and fixes already
 present in the Python router library duplicated work. The Python version was
-verified on the target router for reads, DHCP reservation and port-forward
-lifecycles, and RSA key-pinning. It can be shipped without requiring users to
+verified on the target router for reads, DHCP reservations and port-forward
+lifecycles. It can be shipped without requiring users to
 install Python or a separate service. The repository therefore retired its
 Go client, Go tools and Go CI before the first public release.
 
@@ -42,8 +41,6 @@ router library. Previous MIT grants are unaffected.
 - Port-forward identity is the rule name.
 - The Python inventory CLI generates Terraform variable and import files
   without changing router configuration.
-- The Python RSA key probe reads pre-authentication public keys without
-  logging in, as a replacement for the retired Go key probe.
 - The router permits only one administrative session and does not offer
   transactional multi-row writes.
 - Router state must be reconciled after ambiguous write outcomes. Do not

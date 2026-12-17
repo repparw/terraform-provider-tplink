@@ -6,7 +6,7 @@ from urllib.parse import parse_qsl
 
 import pytest
 from attrs import asdict
-from tplinkrouterc6u.common.exception import ClientError
+from tplinkrouterc6u.common.exception import SessionExpired
 
 from tplink_py import TPLinkProvider
 from tplink_py.wireless import Band, RadioConfig, WirelessRadio, WirelessRadioData
@@ -113,7 +113,7 @@ def test_stale_plan_and_incomplete_read_fail_before_write(router):
 @pytest.mark.parametrize("effect", [
     {"mu_mimo": "on"}, {"ssid": "unexpected"}, {"psk_key": "changed"},
     {"extra": "changed"}, {"enable": "off"}, TimeoutError("secret"),
-    ClientError("errorcode timeout secret"), "cross-band",
+    SessionExpired("expired secret"), "cross-band",
 ])
 def test_failed_or_collateral_write_is_redacted_and_never_replayed(router, effect):
     ctx = context(mu_mimo=False)

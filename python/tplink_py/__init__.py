@@ -4,11 +4,9 @@ Register the Pyvider components on import. All real router calls use the
 existing tplinkrouterc6u protocol implementation, never a second Go client.
 """
 import asyncio
-import inspect
 import os
-import re
 
-from tplinkrouterc6u.common.exception import ClientError
+from tplinkrouterc6u.common.exception import SessionExpired
 
 from pyvider.providers import BaseProvider, ProviderMetadata, register_provider
 from tplinkrouterc6u import TplinkRouterSG
@@ -34,26 +32,11 @@ class TPLinkProvider(BaseProvider):
         await super().configure(config)
         # This POC intentionally selects SG explicitly until passive-first
         # discovery is upstream. Never call the legacy get_client() detector.
-        # The pinned fork commit supports these pre-auth key checks. Keep the
-        # guard for incompatible dependency changes and fail closed.
-        pin_kwargs = {
-            key: str(value) for key in ("password_key_pin", "auth_key_pin")
-            if (value := getattr(config, key, None))
-        }
-        if pin_kwargs and not all(
-            key in inspect.signature(TplinkRouterSG.__init__).parameters
-            for key in pin_kwargs
-        ):
-            raise RuntimeError(
-                "Configured RSA pins require the SG key-pinning library update. "
-                "This provider will not disable pin verification silently."
-            )
         router = TplinkRouterSG(
             config.host, config.password,
             username=config.username,
             verify_ssl=not bool(config.tls_skip_verify),
-            timeout=int(config.timeout_seconds or DEFAULT_TIMEOUT),
-            **pin_kwargs)
+            timeout=int(config.timeout_seconds or DEFAULT_TIMEOUT))
         # Do not evict a router GUI session merely for Terraform configure.
         # Authorize only when the first read/write actually needs the router.
         self.router = router
@@ -72,29 +55,19 @@ class TPLinkProvider(BaseProvider):
         """Caller holds the session lock across a single call or a read/write/read."""
         if self.router is None:
             raise RuntimeError("TP-Link provider has not been configured")
-        if not self._authenticated:
-            await self._authorize()
-        try:
-            return await asyncio.to_thread(
-                getattr(self.router, method), *args, **kwargs)
-        except Exception as exc:
-            # The router ends sessions on idle expiry or eviction by
-            # another admin, answering HTTP 200 with errorcode "timeout":
-            # the request was rejected before execution, so a single
-            # re-authenticate-and-retry is safe (mirrors the Go client).
-            # Transport timeouts can occur after router writes succeed.
-            # Retry only an explicit router-reported session expiry.
-            if not (isinstance(exc, ClientError) and re.search(
-                r"\berrorcode\s*[:=]?\s*['\"]?timeout\b",
-                str(exc), flags=re.IGNORECASE,
-            )):
-                raise
-            self._authenticated = False
-            if not retry_session:
-                raise
-            await self._authorize()
-            return await asyncio.to_thread(
-                getattr(self.router, method), *args, **kwargs)
+        # A transport timeout can leave a write outcome unknown. Only the
+        # router's explicit session rejection permits a single retry.
+        while True:
+            if not self._authenticated:
+                await self._authorize()
+            try:
+                return await asyncio.to_thread(
+                    getattr(self.router, method), *args, **kwargs)
+            except SessionExpired:
+                self._authenticated = False
+                if not retry_session:
+                    raise
+                retry_session = False
 
     async def close(self):
         if self.router is not None:

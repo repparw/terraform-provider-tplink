@@ -82,8 +82,6 @@ has also been exercised on the AX23 among the new wireless writes.
   [port forwards](docs/data-sources/port_forwards.md).
 - **State handling:** import existing entries, detect drift, verify writes,
   and replace resources when their identity changes.
-- **Optional security:** pin the router's password and authentication RSA
-  public keys with `password_key_pin` and `auth_key_pin`.
 
 See the [provider schema](docs/index.md) and
 [configuration examples](examples/). Import existing router entries instead
@@ -117,10 +115,10 @@ provider retries only when the router explicitly reports session expiry,
 not after ambiguous network errors. Review plans before applying changes,
 particularly for existing network rules.
 
-Optional RSA key pins protect against substituted login keys. Enroll them
-over a trusted connection using the read-only
-[`keyprobe`](python/README.md#rsa-public-key-pinning) utility; encrypted
-router application payloads do not make HTTP equivalent to TLS.
+The AX23 v2 generates new RSA keys on every reboot. This version removes
+`password_key_pin`, `auth_key_pin` and the key probe. If you relied on
+these settings, review how you authenticate the router before upgrading.
+Use verified HTTPS where available or run from a trusted wired LAN.
 
 ## Development and utilities
 
@@ -148,8 +146,8 @@ python -m tplink_py.inventory --dir /path/to/config
 
 The inventory utility reads router state without modifying it. Generated
 files contain private LAN information and must stay out of version control.
-It can optionally verify `TPLINK_PASSWORD_KEY_PIN` and
-`TPLINK_AUTH_KEY_PIN`. Review import declarations and the plan before
+The utility rejects `TPLINK_PASSWORD_KEY_PIN` and `TPLINK_AUTH_KEY_PIN`
+if set. Review import declarations and the plan before
 applying. See [python/README.md](python/README.md) for development details
 and [RELEASING.md](RELEASING.md) for release procedures.
 

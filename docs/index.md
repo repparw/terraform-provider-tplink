@@ -40,8 +40,6 @@ provider "tplink" {
 
 ### Optional
 
-- `auth_key_pin` (String) SHA-256 hex fingerprint of the session RSA key's DER SubjectPublicKeyInfo. A mismatch prevents login.
-- `password_key_pin` (String) SHA-256 hex fingerprint of the password RSA key's DER SubjectPublicKeyInfo. A mismatch prevents login.
 - `timeout_seconds` (Number) Request timeout in seconds. Defaults to 30.
 - `tls_skip_verify` (Boolean) Skip TLS certificate verification. Defaults to false.
 - `username` (String) Admin username. Defaults to admin.

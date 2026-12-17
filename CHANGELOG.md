@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Breaking change:** Removed `password_key_pin`, `auth_key_pin` and the
+  `tplink_py.keyprobe` utility. The AX23 v2 regenerates both keys at boot.
+  Review your management connection before removing these arguments or
+  unsetting `TPLINK_PASSWORD_KEY_PIN` and `TPLINK_AUTH_KEY_PIN` for inventory.
+  Stay on v0.1.0 if you require static key verification.
+- Session recovery now uses the router library’s `SessionExpired` exception.
+  A timeout message alone cannot trigger a retry.
 - Added native Linux arm64 release builds and offline package validation,
   starting with the first release after v0.1.0. Existing v0.1.0 artifacts
   are unchanged.
