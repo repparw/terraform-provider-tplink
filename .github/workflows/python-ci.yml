@@ -103,7 +103,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           repository: repparw/TP-Link-Archer-C6U
-          ref: ee8072fa8977bdbf8ae39e60dc7b835372ba94b1
+          ref: becf727f533430bac348ad1a1e7cc7404b980c34
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
@@ -117,7 +117,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           repository: repparw/TP-Link-Archer-C6U
-          ref: ee8072fa8977bdbf8ae39e60dc7b835372ba94b1
+          ref: becf727f533430bac348ad1a1e7cc7404b980c34
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'

@@ -6,7 +6,12 @@ description: |-
 
 # tplink_mesh_clients (Data Source)
 
-Read client associations and backhaul statistics. Unsupported access point details are omitted. A timeout fails the read.
+Read client associations and backhaul statistics. The result omits access points whose detail requests fail.
+
+Node and client reads share discovery. If a first probe fails, the provider skips
+that form for the rest of the run. If both probes fail, the result is empty.
+After a successful probe, topology errors fail the read and the next scan tries
+again. Explicit session expiry triggers reauthentication without disabling a form.
 
 ## Example Usage
 

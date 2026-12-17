@@ -6,7 +6,12 @@ description: |-
 
 # tplink_mesh_nodes (Data Source)
 
-Read the mesh topology. A timeout fails the read. The next refresh retries discovery.
+Read the mesh topology.
+
+Node and client reads share discovery. If a first probe fails, the provider skips
+that form for the rest of the run. If both probes fail, the result is empty.
+After a successful probe, topology errors fail the read and the next scan tries
+again. Explicit session expiry triggers reauthentication without disabling a form.
 
 ## Example Usage
 

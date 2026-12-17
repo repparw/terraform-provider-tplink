@@ -1,5 +1,5 @@
 {
   "repository": "repparw/TP-Link-Archer-C6U",
-  "ref": "refs/heads/fix/provider-session-expiry",
-  "commit": "ee8072fa8977bdbf8ae39e60dc7b835372ba94b1"
+  "ref": "refs/heads/fix/provider-mesh-probes",
+  "commit": "becf727f533430bac348ad1a1e7cc7404b980c34"
 }

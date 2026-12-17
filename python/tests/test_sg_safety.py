@@ -4,7 +4,7 @@ from types import SimpleNamespace as Obj
 from unittest.mock import Mock, patch
 
 import pytest
-from tplinkrouterc6u import TplinkRouterSG
+from tplinkrouterc6u import SessionExpired, TplinkRouterSG
 
 from tplink_py import TPLinkProvider
 from tplink_py.observations import MeshClients, Nodes, VPNServerData
@@ -31,9 +31,27 @@ def test_empty_status_cannot_be_imported(client, resource):
         asyncio.run(resource().import_state(None, "router"))
 
 
-def test_mesh_timeout_does_not_disable_later_discovery(client):
+def test_failed_initial_mesh_probes_are_shared_across_data_sources(client):
+    client.router.request.side_effect = TimeoutError()
+    assert not asyncio.run(Nodes().read(None)).nodes
+    assert not asyncio.run(MeshClients().read(None)).access_points
+    assert client.router.request.call_count == 2
+
+
+def test_session_expiry_retries_the_initial_mesh_probe(client):
+    node = {"mac": "02-00-00-00-00-01", "role": "main_router"}
+    client.router.authorize = Mock()
+    client.router.request.side_effect = [SessionExpired(), [node]]
+    assert asyncio.run(Nodes().read(None)).nodes[0].mac == node["mac"]
+    client.router.authorize.assert_called_once()
+    first, second = client.router.request.call_args_list
+    assert first == second
+
+
+def test_mesh_timeout_after_success_does_not_disable_discovery(client):
     node = {"mac": "02-00-00-00-00-01", "name": "router", "role": "main_router"}
-    client.router.request.side_effect = [TimeoutError(), [node], [node], {"mesh_nclient_list": []}]
+    client.router.request.side_effect = [[], TimeoutError(), [node], [node], {"mesh_nclient_list": []}]
+    assert not asyncio.run(Nodes().read(None)).nodes
     with pytest.raises(RuntimeError, match="get_mesh_nodes"):
         asyncio.run(Nodes().read(None))
     assert asyncio.run(Nodes().read(None)).nodes[0].mac == node["mac"]
