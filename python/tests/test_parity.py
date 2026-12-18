@@ -89,19 +89,24 @@ def test_router_data_projection():
                  lan_macaddr="bb", cpu_usage=.2, mem_usage=.3,
                  clients_total=5, wired_total=1, wifi_clients_total=2,
                  guest_clients_total=1, iot_clients_total=1)
-    fake = Obj(call=AsyncMock(side_effect=[status, Obj(lan_ipv4_dhcp_enable=True)]))
+    ipv4 = Obj(lan_ipv4_dhcp_enable=True, wan_ipv4_netmask="255.255.0.0",
+               lan_ipv4_netmask="255.255.255.0", wan_ipv4_pridns="192.0.2.3", wan_ipv4_snddns=None)
+    fake = Obj(call=AsyncMock(side_effect=[status, ipv4]))
     with patch("tplink_py.data_sources.provider", return_value=fake):
         st = run(Router().read(None))
+    assert st.primary_dns == "192.0.2.3" and st.secondary_dns is None
+    assert st.lan_netmask == "255.255.255.0" and st.wan_netmask == "255.255.0.0"
     assert st.lan_dhcp_enabled
     assert st.iot_wireless_total == 1
     assert st.wan_ip == "192.0.2.2"
 
 
 def test_nested_data_sources_have_matching_keys():
-    for cls in (Devices, Reservations, Forwards):
+    for cls, names in ((Devices, {"devices"}), (Reservations, {"max_rules", "reservations"}),
+                       (Forwards, {"rules"})):
         schema = cls.get_schema().block.attributes
-        assert len(schema) == 1
-        assert next(iter(schema.values())).computed
+        assert all(attr.computed for attr in schema.values())
+        assert schema.keys() == names
 
 
 def test_replacement_flags_set():
@@ -116,8 +121,7 @@ def test_no_login_on_configuration():
         inst = TPLinkProvider()
         run(inst.configure(Obj(
             host="http://router", username="admin",
-            password="secret", tls_skip_verify=False, timeout_seconds=30,
-            password_key_pin=None, auth_key_pin=None)))
+            password="secret", tls_skip_verify=False, timeout_seconds=30)))
     assert not inst._authenticated
 
 def test_port_protocol_case_preserved():
@@ -136,6 +140,7 @@ def test_port_enabled_default_and_go_provider_config_fields():
     config = RouterCapability.get_schema_contribution()
     assert "tls_skip_verify" in config
     assert "timeout_seconds" in config
+    assert {"password_key_pin", "auth_key_pin"}.isdisjoint(config)
 
 
 def test_mac_replacement_only_when_normalized_identity_changes():
@@ -166,89 +171,3 @@ def test_mac_spelling_only_update_does_not_write_router():
     assert new.mac == cfg.mac and new.id == normalized_mac(cfg.mac)
     assert private is None
     fake.call.assert_not_called()
-
-
-def test_provider_exposes_both_rsa_key_pins():
-    from tplink_py.capability import RouterCapability
-    conf = RouterCapability.get_schema_contribution()
-    assert "password_key_pin" in conf
-    assert "auth_key_pin" in conf
-    assert conf["password_key_pin"].optional
-    assert conf["auth_key_pin"].optional
-
-
-def test_pins_fail_closed_when_pinned_library_lacks_support():
-    from tplink_py import TPLinkProvider
-
-    class OldSG:
-        calls = 0
-
-        def __init__(self, host, password, username="admin",
-                     verify_ssl=True, timeout=30):
-            type(self).calls += 1
-
-    cfg = Obj(host="http://router", username="admin", password="secret",
-              tls_skip_verify=False, timeout_seconds=30,
-              password_key_pin="aa" * 32, auth_key_pin=None)
-    with patch("tplink_py.TplinkRouterSG", OldSG):
-        with __import__("pytest").raises(RuntimeError, match="will not disable"):
-            run(TPLinkProvider().configure(cfg))
-    assert OldSG.calls == 0  # no construction or login
-
-
-def test_pins_forwarded_without_login_when_library_supports_them():
-    from tplink_py import TPLinkProvider
-    captured = {}
-
-    class PinnedSG:
-        def __init__(self, host, password, username="admin",
-                     verify_ssl=True, timeout=30,
-                     password_key_pin=None, auth_key_pin=None):
-            captured.update(password_key_pin=password_key_pin,
-                            auth_key_pin=auth_key_pin)
-
-        def authorize(self):
-            raise AssertionError("configure must never log in")
-
-    cfg = Obj(host="http://router", username="admin", password="secret",
-              tls_skip_verify=False, timeout_seconds=30,
-              password_key_pin="aa" * 32, auth_key_pin="bb" * 32)
-    with patch("tplink_py.TplinkRouterSG", PinnedSG):
-        instance = TPLinkProvider()
-        run(instance.configure(cfg))
-    assert captured == {
-        "password_key_pin": "aa" * 32,
-        "auth_key_pin": "bb" * 32,
-    }
-    assert not instance._authenticated
-
-
-def test_installed_fork_supports_both_real_pin_parameters():
-    import inspect
-    from tplinkrouterc6u import TplinkRouterSG
-    params = inspect.signature(TplinkRouterSG.__init__).parameters
-    assert {"password_key_pin", "auth_key_pin"} <= set(params)
-    # The pinned implementation must verify both keys before posting login.
-    assert hasattr(TplinkRouterSG, "_verify_key_pin")
-
-
-def test_provider_blocks_substituted_password_key_without_login():
-    from Crypto.PublicKey import RSA
-    from unittest.mock import Mock
-    from tplink_py import TPLinkProvider
-
-    key = RSA.generate(1024)
-    response = Mock()
-    response.json.return_value = {
-        "data": {"password": [format(key.n, "x"), format(key.e, "x")]}
-    }
-    cfg = Obj(host="http://router.invalid", username="admin",
-              password="secret", tls_skip_verify=False, timeout_seconds=30,
-              password_key_pin="00" * 32, auth_key_pin=None)
-    with patch("tplinkrouterc6u.client.sg.post", return_value=response) as post:
-        provider = TPLinkProvider()
-        run(provider.configure(cfg))
-        with __import__("pytest").raises(Exception, match="pin mismatch"):
-            run(provider.call("get_firmware"))
-    assert post.call_count == 1
-    assert "form=keys" in post.call_args.args[0]

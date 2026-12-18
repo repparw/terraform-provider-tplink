@@ -147,3 +147,33 @@ jobs:
           db = json.load(open(os.environ["TPLINK_MOCK_STORE"]))
           assert db["reservations"] == [] and db["forwards"] == [], db
           PY
+
+          # Import a physical radio, change one field and release management.
+          mkdir ../wireless
+          cd ../wireless
+          sed '/^resource /,$d' ../lifecycle/main.tf > main.tf
+          cat >> main.tf <<'HCL'
+          data "tplink_wireless_radio" "other" {
+            band = "2g"
+          }
+          resource "tplink_wireless_radio" "main" {
+            band    = "5g"
+            mu_mimo = true
+          }
+          HCL
+          terraform import tplink_wireless_radio.main 5g
+          terraform apply -auto-approve
+          terraform plan -detailed-exitcode
+          terraform show -json > state.json
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          db = json.loads(Path(os.environ["TPLINK_MOCK_STORE"]).read_text())
+          assert db["writes"] == [{"mu_mimo": "on"}]
+          state = Path("state.json").read_text()
+          assert "mock-secret" not in state and "mock-ssid" not in state
+          PY
+          cp "$TPLINK_MOCK_STORE" before-destroy.json
+          terraform destroy -auto-approve
+          cmp before-destroy.json "$TPLINK_MOCK_STORE"
+          bash "$GITHUB_WORKSPACE/python/tests/parity.sh"

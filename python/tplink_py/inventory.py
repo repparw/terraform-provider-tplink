@@ -12,6 +12,8 @@ import tempfile
 
 from tplinkrouterc6u import TplinkRouterSG
 
+from tplink_py.capability import DEFAULT_TIMEOUT
+
 
 def hcl_string(value: str) -> str:
     """Quote a string without allowing Terraform template interpolation."""
@@ -124,13 +126,8 @@ def write_private(path: Path, content: str) -> None:
     os.replace(temp, path)
 
 
-def read_router(host, password, timeout, password_key_pin=None, auth_key_pin=None):
-    kwargs = {}
-    if password_key_pin:
-        kwargs["password_key_pin"] = password_key_pin
-    if auth_key_pin:
-        kwargs["auth_key_pin"] = auth_key_pin
-    router = TplinkRouterSG(host, password, timeout=timeout, **kwargs)
+def read_router(host, password, timeout):
+    router = TplinkRouterSG(host, password, timeout=timeout)
     router.authorize()
     try:
         firmware = router.get_firmware()
@@ -146,20 +143,19 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dir", type=Path, default=Path("."))
     parser.add_argument("--host", default=os.getenv("TPLINK_HOST", "http://192.168.0.1"))
-    parser.add_argument("--timeout", type=int, default=30)
+    parser.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT)
     parser.add_argument("--dry-run", action="store_true", help="Read and validate, but do not write files")
     args = parser.parse_args(argv)
+    for name in ("TPLINK_PASSWORD_KEY_PIN", "TPLINK_AUTH_KEY_PIN"):
+        if os.getenv(name):
+            parser.error(f"{name} is no longer supported. Inventory cannot verify pinned keys.")
     if args.timeout <= 0:
         parser.error("--timeout must be positive")
     password = os.getenv("TPLINK_PASSWORD")
     if not password:
         parser.error("set TPLINK_PASSWORD (never provide a password on the command line)")
 
-    firmware, dhcp, rules = read_router(
-        args.host, password, args.timeout,
-        password_key_pin=os.getenv("TPLINK_PASSWORD_KEY_PIN"),
-        auth_key_pin=os.getenv("TPLINK_AUTH_KEY_PIN"),
-    )
+    firmware, dhcp, rules = read_router(args.host, password, args.timeout)
     tfvars = render_tfvars(firmware, dhcp, rules)
     imports = render_imports(dhcp, rules)
     if args.dry_run:

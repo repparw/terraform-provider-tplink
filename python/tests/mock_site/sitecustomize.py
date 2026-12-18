@@ -23,17 +23,39 @@ def write_db(value):
     STORE.write_text(json.dumps(value, indent=2))
 
 
-class FakeRouter:
+class FakeRouter(tplinkrouterc6u.TplinkRouterSG):
     def __init__(self, host, password, username="admin", verify_ssl=True, **kwargs):
-        self.host = host
-        self.password = password
-        self.username = username
+        super().__init__(host, password, username, verify_ssl=verify_ssl, **kwargs)
 
     def authorize(self):
         return None
 
     def logout(self):
         return None
+
+    def request(self, path, body, **kwargs):
+        from urllib.parse import parse_qsl
+        if not path.startswith("admin/wireless?form="):
+            from forms import respond
+            return respond(self, read_db(), path, body, write_db)
+        band = path[-2:]
+        db = read_db()
+        radio = db.setdefault(band if "wireless_" in path else path, {
+            "channel": "auto", "htmode": "80" if band == "5g" else "20",
+            "txpower": "high", "airtime_fairness": "off", "mu_mimo": "off",
+            "hidden": "off", "encryption": "psk", "psk_version": "rsn", "psk_cipher": "aes",
+            "psk_key": "mock-secret", "ssid": "mock-ssid", "enable": "on",
+        })
+        fields = dict(parse_qsl(body))
+        op = fields.pop("operation")
+        if op == "read":
+            return radio
+        assert op == "write" and fields
+        assert fields.keys() <= {"channel", "htmode", "txpower", "mu_mimo", "airtime_fairness",
+                                 "enable", "ssid", "hidden", "encryption", "psk_cipher", "psk_version"}
+        radio.update(fields)
+        db.setdefault("writes", []).append(fields)
+        write_db(db)
 
     def get_status(self):
         from tplinkrouterc6u.common.package_enum import Connection
@@ -47,11 +69,14 @@ class FakeRouter:
             iot_clients_total=0,
             devices=[SimpleNamespace(
                 hostname="printer", ipaddr="192.168.0.20",
-                macaddr="AA-BB-CC-DD-EE-FF", type=Connection.WIRED)],
+                macaddr="AA-BB-CC-DD-EE-FF", online_time=30, up_speed=0, down_speed=10, traffic_usage=100, signal=None,
+                ap_name=None, type=Connection.WIRED)],
         )
 
     def get_ipv4_status(self):
-        return SimpleNamespace(lan_ipv4_dhcp_enable=True)
+        enabled = self.request(self._url_ipv4_dhcps, "operation=read")["enable"] == "on"
+        return SimpleNamespace(lan_ipv4_dhcp_enable=enabled, wan_ipv4_netmask=None, lan_ipv4_netmask=None,
+                               wan_ipv4_pridns=None, wan_ipv4_snddns=None)
 
     def get_firmware(self):
         return SimpleNamespace(model="CI-mock", hardware_version="1.0",
@@ -59,6 +84,9 @@ class FakeRouter:
 
     def get_ipv4_port_forwards(self):
         return [SimpleNamespace(**row) for row in read_db()["forwards"]]
+
+    def get_ipv4_reservations_info(self):
+        return SimpleNamespace(reservations=self.get_ipv4_reservations(), max_rules=64)
 
     def get_ipv4_reservations(self):
         return [SimpleNamespace(**row) for row in read_db()["reservations"]]

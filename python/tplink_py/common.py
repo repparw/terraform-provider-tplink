@@ -15,3 +15,10 @@ def matching_forward(rules, name):
     if len(matches) > 1:
         raise RuntimeError("ambiguous duplicate port-forward name; refusing write")
     return matches[0] if matches else None
+
+
+async def safe_call(call, method, *args, **kwargs):
+    try:
+        return await call(method, *args, **kwargs)
+    except Exception:
+        raise RuntimeError(f"Router operation {method} failed. Refresh before retrying.") from None

@@ -1,12 +1,15 @@
-"""Read-only data sources matching the Go provider's names and fields."""
-from attrs import define, field
+"""Read-only router status and client inventory."""
+from typing import Literal
+
+from attrs import define
 from pyvider.data_sources import BaseDataSource, register_data_source
 from pyvider.resources.context import ResourceContext
-from pyvider.schema import (
-    PvsSchema, a_bool, a_num, a_obj, a_set, a_str, s_data_source,
-)
+from pyvider.schema import PvsSchema, s_data_source
 
 from tplink_py.common import provider
+from tplink_py.dhcp_reservation import DHCPConfig
+from tplink_py.port_forward import PortForwardConfig
+from tplink_py.schema import attributes, option
 
 
 @define
@@ -16,21 +19,25 @@ class NoInputs:
 
 @define
 class RouterState:
-    conn_type: str
-    wan_ip: str
-    wan_gateway: str
-    wan_mac: str
-    wan_uptime: int
-    lan_ip: str
-    lan_mac: str
-    lan_dhcp_enabled: bool
-    cpu_usage: float
-    mem_usage: float
-    devices_total: int
-    wired_total: int
-    wireless_total: int
-    guest_wireless_total: int
-    iot_wireless_total: int
+    conn_type: str = option("WAN connection type reported by the router.")
+    wan_ip: str = option("WAN IPv4 address.")
+    wan_gateway: str = option("WAN gateway address.")
+    wan_mac: str = option("WAN interface MAC address.")
+    wan_uptime: int = option("WAN connection uptime in seconds.")
+    lan_ip: str = option("LAN IPv4 address.")
+    lan_mac: str = option("LAN interface MAC address.")
+    lan_dhcp_enabled: bool | None = option("Whether the LAN DHCP server is enabled.")
+    wan_netmask: str | None = option("WAN IPv4 subnet mask.")
+    lan_netmask: str | None = option("LAN IPv4 subnet mask.")
+    primary_dns: str | None = option("Primary IPv4 DNS server.")
+    secondary_dns: str | None = option("Secondary IPv4 DNS server.")
+    cpu_usage: float = option("CPU usage as a fraction of total capacity.")
+    mem_usage: float = option("Memory usage as a fraction of total capacity.")
+    devices_total: int = option("Total connected devices.")
+    wired_total: int = option("Wired clients.")
+    wireless_total: int = option("Wireless clients on host networks.")
+    guest_wireless_total: int = option("Wireless clients on guest networks.")
+    iot_wireless_total: int = option("Wireless clients on IoT networks.")
 
 
 @register_data_source("tplink_router")
@@ -40,23 +47,7 @@ class Router(BaseDataSource):
 
     @classmethod
     def get_schema(cls) -> PvsSchema:
-        return s_data_source({
-            "conn_type": a_str(computed=True),
-            "wan_ip": a_str(computed=True),
-            "wan_gateway": a_str(computed=True),
-            "wan_mac": a_str(computed=True),
-            "wan_uptime": a_num(computed=True),
-            "lan_ip": a_str(computed=True),
-            "lan_mac": a_str(computed=True),
-            "lan_dhcp_enabled": a_bool(computed=True),
-            "cpu_usage": a_num(computed=True),
-            "mem_usage": a_num(computed=True),
-            "devices_total": a_num(computed=True),
-            "wired_total": a_num(computed=True),
-            "wireless_total": a_num(computed=True),
-            "guest_wireless_total": a_num(computed=True),
-            "iot_wireless_total": a_num(computed=True),
-        })
+        return s_data_source(attributes(cls.state_class, cls.config_class))
 
     async def _validate_config(self, config: NoInputs) -> list[str]:
         return []
@@ -72,7 +63,9 @@ class Router(BaseDataSource):
             wan_uptime=int(s.wan_ipv4_uptime or 0),
             lan_ip=s.lan_ipv4_addr or "",
             lan_mac=s.lan_macaddr or "",
-            lan_dhcp_enabled=bool(v4.lan_ipv4_dhcp_enable),
+            lan_dhcp_enabled=v4.lan_ipv4_dhcp_enable,
+            wan_netmask=v4.wan_ipv4_netmask, lan_netmask=v4.lan_ipv4_netmask,
+            primary_dns=v4.wan_ipv4_pridns, secondary_dns=v4.wan_ipv4_snddns,
             cpu_usage=float(s.cpu_usage or 0),
             mem_usage=float(s.mem_usage or 0),
             devices_total=int(s.clients_total or 0),
@@ -83,9 +76,22 @@ class Router(BaseDataSource):
         )
 
 
+Segment = Literal["wired", "wifi", "guest", "iot", "unknown"]
+
+
+@define
+class Device:
+    hostname: str = option("Device hostname reported by the router.")
+    ip: str = option("Assigned IPv4 address.")
+    mac: str = option("Device MAC address.")
+    ap_name: str | None = option("Serving access point name when available.")
+    band: str | None = option("Wireless band when available.")
+    type: Segment = option("Connection segment.")
+
+
 @define
 class DevicesState:
-    devices: list[dict] = field(factory=list)
+    devices: list[Device] = option("Connected devices.")
 
 
 @register_data_source("tplink_devices")
@@ -95,35 +101,32 @@ class Devices(BaseDataSource):
 
     @classmethod
     def get_schema(cls) -> PvsSchema:
-        return s_data_source({
-            "devices": a_set(a_obj({
-                "hostname": a_str(), "ip": a_str(),
-                "mac": a_str(), "type": a_str(),
-            }), computed=True),
-        })
+        return s_data_source(attributes(cls.state_class, cls.config_class))
 
     async def _validate_config(self, config: NoInputs) -> list[str]:
         return []
 
     async def read(self, ctx: ResourceContext) -> DevicesState:
         s = await provider().call("get_status")
-        def segment(dev):
+
+        def segment(dev) -> Segment:
             typ = dev.type
             if typ.is_iot(): return "iot"
             if typ.is_guest_wifi(): return "guest"
             if typ.is_host_wifi(): return "wifi"
             if typ.value == "wired": return "wired"
             return "unknown"
+
         return DevicesState(devices=[
-            {"hostname": d.hostname or "", "ip": d.ipaddr,
-             "mac": d.macaddr, "type": segment(d)}
+            Device(d.hostname or "", d.ipaddr, d.macaddr, d.ap_name, d.type.get_band(), segment(d))
             for d in s.devices
         ])
 
 
 @define
 class ReservationsState:
-    reservations: list[dict] = field(factory=list)
+    max_rules: int | None = option("Reservation capacity when reported by firmware.")
+    reservations: list[DHCPConfig] = option("Configured DHCP reservations.")
 
 
 @register_data_source("tplink_dhcp_reservations")
@@ -133,27 +136,21 @@ class Reservations(BaseDataSource):
 
     @classmethod
     def get_schema(cls) -> PvsSchema:
-        return s_data_source({
-            "reservations": a_set(a_obj({
-                "hostname": a_str(), "ip": a_str(), "mac": a_str(),
-                "enabled": a_bool(),
-            }), computed=True),
-        })
+        return s_data_source(attributes(cls.state_class, cls.config_class))
 
     async def _validate_config(self, config: NoInputs) -> list[str]:
         return []
 
     async def read(self, ctx: ResourceContext) -> ReservationsState:
-        rows = await provider().call("get_ipv4_reservations")
-        return ReservationsState(reservations=[
-            {"hostname": r.hostname or "", "ip": r.ipaddr,
-             "mac": r.macaddr, "enabled": r.enabled} for r in rows
+        info = await provider().call("get_ipv4_reservations_info")
+        return ReservationsState(max_rules=info.max_rules, reservations=[
+            DHCPConfig(r.macaddr, r.ipaddr, r.hostname or "", r.enabled) for r in info.reservations
         ])
 
 
 @define
 class ForwardsState:
-    rules: list[dict] = field(factory=list)
+    rules: list[PortForwardConfig] = option("Configured port-forwarding rules.")
 
 
 @register_data_source("tplink_port_forwards")
@@ -163,12 +160,7 @@ class Forwards(BaseDataSource):
 
     @classmethod
     def get_schema(cls) -> PvsSchema:
-        return s_data_source({
-            "rules": a_set(a_obj({
-                "name": a_str(), "ip": a_str(), "external_port": a_str(),
-                "internal_port": a_str(), "protocol": a_str(), "enabled": a_bool(),
-            }), computed=True),
-        })
+        return s_data_source(attributes(cls.state_class, cls.config_class))
 
     async def _validate_config(self, config: NoInputs) -> list[str]:
         return []
@@ -176,7 +168,6 @@ class Forwards(BaseDataSource):
     async def read(self, ctx: ResourceContext) -> ForwardsState:
         rules = await provider().call("get_ipv4_port_forwards")
         return ForwardsState(rules=[
-            {"name": r.name, "ip": r.ipaddr, "external_port": r.external_port,
-             "internal_port": r.internal_port, "protocol": r.protocol,
-             "enabled": r.enabled} for r in rules
+            PortForwardConfig(r.name, r.ipaddr, r.external_port, r.internal_port,
+                              r.protocol, r.enabled) for r in rules
         ])

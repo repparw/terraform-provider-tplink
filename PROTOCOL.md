@@ -20,7 +20,7 @@ supported; firmware upgrades should be followed by a read-only check and a
 
 The router's UI JavaScript exposed roughly **148 API forms** during the original
 investigation. This is **not** the provider's supported API surface: the current provider intentionally exposes only the methods required for its read-only
-data sources and two managed resources. Do not assume the presence of a
+data sources and managed resources. Do not assume the presence of a
 discovered router endpoint makes it writable via this provider.
 
 ## Authentication and transport
@@ -109,8 +109,15 @@ refresh and re-plan before trying again.
   [`TP-Link-Archer-C6U#248`](https://github.com/AlexandrErohin/TP-Link-Archer-C6U/pull/248).
   The Python router library and current provider are GPL-3.0-or-later covered.
   The retired Go client remains available under its original MIT license in Git history.
-- **Not verified:** Wi-Fi writes, other firmware generations, broad endpoint
-  CRUD beyond the two resources, or atomic rollback on multi-row failures.
+- The AX23 accepted `operation=write&mu_mimo=on` and the corresponding
+  `off` request on `admin/wireless?form=wireless_5g`. The other fields in
+  that form matched on read-back. Replaying a complete 2.4 GHz read during
+  an earlier width test failed on `macaddr`. The web UI groups settings
+  and filters its write payload. A read response includes credentials and
+  read-only fields, so never replay it wholesale.
+- The provider's channel/width pair, transmit power and airtime fairness
+  writes have mock coverage only. Other firmware and atomic rollback
+  remain unverified.
 
 The research was derived from the router's own web UI JavaScript, checked
 against independently implemented SG clients and hardware behavior. See
