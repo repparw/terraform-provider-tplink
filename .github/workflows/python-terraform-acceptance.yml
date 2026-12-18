@@ -1,4 +1,4 @@
-name: Python Terraform lifecycle acceptance
+name: Terraform and OpenTofu lifecycle acceptance
 
 on:
   pull_request:
@@ -10,7 +10,11 @@ permissions:
   contents: read
 
 jobs:
-  terraform-lifecycle:
+  lifecycle:
+    strategy:
+      fail-fast: false
+      matrix:
+        cli: [terraform, tofu]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -18,9 +22,15 @@ jobs:
         with:
           python-version: '3.12'
       - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        if: matrix.cli == 'terraform'
         with:
           terraform_version: '1.17.1'
           terraform_wrapper: false
+      - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
+        if: matrix.cli == 'tofu'
+        with:
+          tofu_version: '1.13.11'
+          tofu_wrapper: false
       - run: python python/check_dependency_pin.py
       - run: |
           python -m venv python/.venv
@@ -28,10 +38,12 @@ jobs:
           cd python && .venv/bin/pyvider install
       - name: Exercise plan, apply, drift, updates, replacement, import and delete
         env:
+          CLI: ${{ matrix.cli }}
           TPLINK_MOCK_STORE: ${{ runner.temp }}/fake-router.json
           PYTHONPATH: ${{ github.workspace }}/python/tests/mock_site
         run: |
           set -euo pipefail
+          "$CLI" version
           cat > "$RUNNER_TEMP/fake.tfrc" <<EOF
           provider_installation {
             dev_overrides {
@@ -76,10 +88,10 @@ jobs:
           data "tplink_dhcp_reservations" "all" {}
           data "tplink_port_forwards" "all" {}
           HCL
-          terraform plan -out=initial.plan
-          terraform apply -auto-approve initial.plan
-          terraform state list
-          terraform plan -detailed-exitcode
+          "$CLI" plan -out=initial.plan
+          "$CLI" apply -auto-approve initial.plan
+          "$CLI" state list
+          "$CLI" plan -detailed-exitcode
           python - <<'PY'
           import json, os
           db = json.load(open(os.environ["TPLINK_MOCK_STORE"]))
@@ -89,23 +101,23 @@ jobs:
           # Changing MAC punctuation/case alone updates state, without a
           # destroy/recreate or a router write.
           sed -i 's/AA-BB-CC-DD-EE-FF/aa:bb:cc:dd:ee:ff/' main.tf
-          terraform plan -out=mac-case.plan
-          terraform show -json mac-case.plan > mac-case.json
+          "$CLI" plan -out=mac-case.plan
+          "$CLI" show -json mac-case.plan > mac-case.json
           python - <<'PY'
           import json
           changes = json.load(open("mac-case.json"))["resource_changes"]
           dhcp = next(r for r in changes if r["type"] == "tplink_dhcp_reservation")
           assert dhcp["change"]["actions"] == ["update"], dhcp
           PY
-          terraform apply -auto-approve mac-case.plan
+          "$CLI" apply -auto-approve mac-case.plan
           sed -i 's/aa:bb:cc:dd:ee:ff/AA-BB-CC-DD-EE-FF/' main.tf
-          terraform apply -auto-approve
+          "$CLI" apply -auto-approve
 
           # Update fields in-place, ensuring the original identity remains.
           sed -i 's/hostname = "printer"/hostname = "printer-new"/' main.tf
           sed -i 's/internal_port = "8443"/internal_port = "8080"/' main.tf
-          terraform plan -out=update.plan
-          terraform show -json update.plan > update.json
+          "$CLI" plan -out=update.plan
+          "$CLI" show -json update.plan > update.json
           python - <<'PY'
           import json
           changes = json.load(open("update.json"))["resource_changes"]
@@ -113,15 +125,15 @@ jobs:
           assert actions["tplink_dhcp_reservation"] == ["update"], actions
           assert actions["tplink_port_forward"] == ["update"], actions
           PY
-          terraform apply -auto-approve update.plan
-          terraform plan -detailed-exitcode
+          "$CLI" apply -auto-approve update.plan
+          "$CLI" plan -detailed-exitcode
 
           # Identity changes must be planned as replacement, never in-place.
           cp main.tf original.tf.bak
           sed -i 's/AA-BB-CC-DD-EE-FF/AA-BB-CC-DD-EE-00/' main.tf
           sed -i 's/name = "web"/name = "replacement"/' main.tf
-          terraform plan -out=replace.plan
-          terraform show -json replace.plan > replace.json
+          "$CLI" plan -out=replace.plan
+          "$CLI" show -json replace.plan > replace.json
           python - <<'PY'
           import json
           changes = json.load(open("replace.json"))["resource_changes"]
@@ -131,17 +143,17 @@ jobs:
           PY
           mv original.tf.bak main.tf
 
-          # Import the same device into an independent Terraform state.
+          # Import the same device into an independent state.
           mkdir -p ../import
           cp main.tf ../import/main.tf
           cd ../import
-          terraform import tplink_dhcp_reservation.printer AA-BB-CC-DD-EE-FF
-          terraform import tplink_port_forward.web web
-          terraform plan -detailed-exitcode
+          "$CLI" import tplink_dhcp_reservation.printer AA-BB-CC-DD-EE-FF
+          "$CLI" import tplink_port_forward.web web
+          "$CLI" plan -detailed-exitcode
 
           # Destroy original resources only (the imported state remains local).
           cd ../lifecycle
-          terraform destroy -auto-approve
+          "$CLI" destroy -auto-approve
           python - <<'PY'
           import json, os
           db = json.load(open(os.environ["TPLINK_MOCK_STORE"]))
@@ -161,10 +173,10 @@ jobs:
             mu_mimo = true
           }
           HCL
-          terraform import tplink_wireless_radio.main 5g
-          terraform apply -auto-approve
-          terraform plan -detailed-exitcode
-          terraform show -json > state.json
+          "$CLI" import tplink_wireless_radio.main 5g
+          "$CLI" apply -auto-approve
+          "$CLI" plan -detailed-exitcode
+          "$CLI" show -json > state.json
           python - <<'PY'
           import json, os
           from pathlib import Path
@@ -174,6 +186,6 @@ jobs:
           assert "mock-secret" not in state and "mock-ssid" not in state
           PY
           cp "$TPLINK_MOCK_STORE" before-destroy.json
-          terraform destroy -auto-approve
+          "$CLI" destroy -auto-approve
           cmp before-destroy.json "$TPLINK_MOCK_STORE"
           bash "$GITHUB_WORKSPACE/python/tests/parity.sh"
