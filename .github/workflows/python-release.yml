@@ -3,15 +3,25 @@ name: Release Python provider
 on:
   push:
     tags: ['v[0-9]*']
+  workflow_dispatch: {}
 
 permissions:
   contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   release:
     # A tag alone never publishes a release. Publish requires an approved
     # GitHub Actions environment and an imported private signing key.
-    if: github.repository == 'repparw/terraform-provider-tplink'
+    # Require a v-prefixed tag ref so manual dispatch on a branch or untrusted
+    # ref cannot run or reach the protected publish job.
+    if: >-
+      github.repository == 'repparw/terraform-provider-tplink' &&
+      github.ref_type == 'tag' &&
+      startsWith(github.ref, 'refs/tags/v')
     strategy:
       fail-fast: false
       matrix:
@@ -27,9 +37,13 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
+      - name: Verify release tag ref and version format
+        run: python python/release_cut.py check-release-tag
       - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
         with:
           terraform_version: '1.17.1'
@@ -63,7 +77,10 @@ jobs:
 
   publish:
     needs: release
-    if: github.repository == 'repparw/terraform-provider-tplink'
+    if: >-
+      github.repository == 'repparw/terraform-provider-tplink' &&
+      github.ref_type == 'tag' &&
+      startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     environment: publish
     permissions:
@@ -72,6 +89,10 @@ jobs:
       # Checkout must precede downloads: checkout's workspace cleanup deletes
       # anything unpacked in dist/release when it runs second.
       - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Verify release tag ref and version format
+        run: python python/release_cut.py check-release-tag
       - uses: actions/download-artifact@v7
         with:
           pattern: release-*
@@ -146,7 +167,7 @@ jobs:
         run: |
           set -euo pipefail
           VERSION="${GITHUB_REF_NAME#v}"
-          gh release create "$GITHUB_REF_NAME" --title "v$VERSION" \
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "v$VERSION" \
             --notes "Python provider release; see RELEASING.md for verification steps." \
             "terraform-provider-tplink_${VERSION}_"*.zip \
             "tplink-provider-sources_${VERSION}_"*.zip \

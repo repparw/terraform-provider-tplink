@@ -1,11 +1,18 @@
 name: Python provider tests
 
 on:
+  push:
+    branches: [main]
   pull_request:
     paths:
       - 'python/**'
       - 'docs/**'
       - '.github/workflows/python-ci.yml'
+      - '.github/workflows/python-package.yml'
+      - '.github/workflows/python-release.yml'
+      - '.github/workflows/python-release-cut.yml'
+      - '.github/workflows/python-terraform-acceptance.yml'
+  workflow_dispatch: {}
 
 permissions:
   contents: read

@@ -24,10 +24,15 @@ commit and check which cases they actually exercise.
   After import or apply, expect a clean second plan. For import-only resources,
   compare the mock store before and after Terraform destroy. The device
   configuration must be unchanged.
-- **Packaging or release.** Follow the [package workflow](../../../.github/workflows/python-package.yml)
-  and [release procedure](../../../RELEASING.md). Verify the frozen executable
-  and install the exact ZIP through the offline mirror. Record the platform,
-  revision and artifact digest. A development override bypasses registry installation.
+- **Packaging or release.** Follow the [package workflow](../../../.github/workflows/python-package.yml),
+  [release-cut workflow](../../../.github/workflows/python-release-cut.yml), and
+  [release procedure](../../../RELEASING.md). Verify the frozen executable and
+  install the exact ZIP through the offline mirror. Record the platform,
+  revision, `python-package.yml` run ID, and artifact digest. A development
+  override bypasses registry installation. Cut releases only from verified
+  `main` commits after the pre-tag read-only Alpha check, then repeat the
+  read-only Alpha check on the tag-run `release-linux_amd64` artifact before
+  approving `publish`.
 
 ## Hardware boundary
 

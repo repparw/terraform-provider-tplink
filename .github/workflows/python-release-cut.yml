@@ -1,0 +1,104 @@
+name: Cut Python provider release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Bare SemVer to tag as v<version> (e.g. 0.3.0)'
+        required: true
+        type: string
+      commit_sha:
+        description: 'Exact 40-character commit SHA on main to tag'
+        required: true
+        type: string
+      alpha_pre_tag_check_confirmed:
+        description: 'Confirm read-only Alpha plan passed on the linux_amd64 CI artifact for this exact commit_sha'
+        required: true
+        type: boolean
+        default: false
+      alpha_pre_tag_package_run_id:
+        description: 'Run ID of the main python-package.yml run whose linux_amd64 artifact passed on Alpha'
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: release-cut
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    # Only allow manual release cuts from the trusted repository default branch.
+    if: >-
+      github.repository == 'repparw/terraform-provider-tplink' &&
+      github.event_name == 'workflow_dispatch' &&
+      github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      version: ${{ steps.verify.outputs.version }}
+      tag: ${{ steps.verify.outputs.tag }}
+      commit_sha: ${{ steps.verify.outputs.commit_sha }}
+      alpha_package_run_id: ${{ steps.verify.outputs.alpha_package_run_id }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Verify main SHA, exact main CI, dependency pin, and Alpha check confirmation
+        id: verify
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_COMMIT_SHA: ${{ inputs.commit_sha }}
+          INPUT_ALPHA_CONFIRMED: ${{ inputs.alpha_pre_tag_check_confirmed }}
+          INPUT_ALPHA_PACKAGE_RUN_ID: ${{ inputs.alpha_pre_tag_package_run_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python python/release_cut.py verify \
+            --version "$INPUT_VERSION" \
+            --commit-sha "$INPUT_COMMIT_SHA" \
+            --alpha-confirmed "$INPUT_ALPHA_CONFIRMED" \
+            --alpha-package-run-id "$INPUT_ALPHA_PACKAGE_RUN_ID"
+
+  cut:
+    needs: verify
+    if: >-
+      github.repository == 'repparw/terraform-provider-tplink' &&
+      github.event_name == 'workflow_dispatch' &&
+      github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Create non-overwriting annotated tag and trigger 4-platform release build
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_VERSION: ${{ needs.verify.outputs.version }}
+          RELEASE_COMMIT_SHA: ${{ needs.verify.outputs.commit_sha }}
+          INPUT_ALPHA_CONFIRMED: ${{ inputs.alpha_pre_tag_check_confirmed }}
+          ALPHA_PACKAGE_RUN_ID: ${{ needs.verify.outputs.alpha_package_run_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python python/release_cut.py cut \
+            --version "$RELEASE_VERSION" \
+            --commit-sha "$RELEASE_COMMIT_SHA" \
+            --alpha-confirmed "$INPUT_ALPHA_CONFIRMED" \
+            --alpha-package-run-id "$ALPHA_PACKAGE_RUN_ID"
