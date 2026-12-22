@@ -13,6 +13,7 @@ from tplinkrouterc6u import TplinkRouterSG
 
 from tplink_py import firmware, observations, port_forward, settings, wireless  # noqa: F401
 from tplink_py.capability import DEFAULT_TIMEOUT
+from tplink_py.common import RouterLoginError
 
 
 @register_provider("tplink")
@@ -24,6 +25,7 @@ class TPLinkProvider(BaseProvider):
         self.router = None
         self.lock = asyncio.Lock()
         self._authenticated = False
+        self._login_failed = False
 
     # Pyvider 0.8.x composes the schema from registered capabilities.
     # RouterCapability provides the host, username and password attributes.
@@ -41,10 +43,20 @@ class TPLinkProvider(BaseProvider):
         # Authorize only when the first read/write actually needs the router.
         self.router = router
         self._authenticated = False
+        self._login_failed = False
 
     async def _authorize(self):
-        await asyncio.to_thread(self.router.authorize)
-        self._authenticated = True
+        # Called under the session lock. A rejected login must not cause
+        # every queued resource to make another attempt and lock the router.
+        if not self._login_failed:
+            try:
+                await asyncio.to_thread(self.router.authorize)
+            except Exception:
+                self._login_failed = True
+            else:
+                self._authenticated = True
+                return
+        raise RouterLoginError()
 
     async def call(self, method, *args, **kwargs):
         """Serialize use of the single router session across parallel resources."""

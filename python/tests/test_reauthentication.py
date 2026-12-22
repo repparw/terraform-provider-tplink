@@ -95,3 +95,58 @@ def test_expiry_leaves_session_invalid_after_last_attempt(provider_instance, ret
         asyncio.run(provider_instance.call("get_firmware", retry_session=retry))
     assert router.get_firmware.call_count == router.authorize.call_count == attempts
     assert not provider_instance._authenticated
+
+
+def test_failed_login_stops_queued_reads(provider_instance):
+    import asyncio
+    from tplink_py.common import safe_call
+    from tplink_py.wireless import request
+
+    router = provider_instance.router
+    router.authorize.side_effect = RuntimeError("private response")
+
+    async def scenario():
+        call = provider_instance.call
+        return await asyncio.gather(
+            call("get_firmware"), safe_call(call, "get_status"), request(call, "5g"),
+            return_exceptions=True,
+        )
+
+    errors = asyncio.run(scenario())
+    router.authorize.assert_called_once()
+    router.get_firmware.assert_not_called()
+    router.get_status.assert_not_called()
+    router.request.assert_not_called()
+    for error in errors:
+        assert "Router login failed" in str(error)
+        assert "private response" not in str(error)
+        assert error.__context__ is None
+
+
+def test_failed_session_renewal_stops_until_reconfigured(provider_instance):
+    import asyncio
+    from types import SimpleNamespace
+    from tplink_py.common import RouterLoginError
+
+    router = provider_instance.router
+    router.get_firmware.side_effect = SessionExpired("expired")
+    router.authorize.side_effect = RuntimeError("rejected")
+    provider_instance._authenticated = True
+    replacement = MagicMock()
+    replacement.get_firmware.return_value = "ok"
+
+    async def scenario():
+        for _ in range(2):
+            with pytest.raises(RouterLoginError):
+                await provider_instance.call("get_firmware")
+        router.get_firmware.assert_called_once()
+        router.authorize.assert_called_once()
+        config = SimpleNamespace(host="http://mock.invalid", password="mock", username="admin",
+                                 tls_skip_verify=False, timeout_seconds=30)
+        with patch("tplink_py.TplinkRouterSG", return_value=replacement):
+            await provider_instance.configure(config)
+        replacement.authorize.assert_not_called()
+        assert await provider_instance.call("get_firmware") == "ok"
+        replacement.authorize.assert_called_once()
+
+    asyncio.run(scenario())

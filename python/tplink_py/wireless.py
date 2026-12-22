@@ -7,7 +7,7 @@ from pyvider.data_sources import BaseDataSource, register_data_source
 from pyvider.resources import BaseResource, register_resource
 from pyvider.schema import s_data_source, s_resource
 
-from tplink_py.common import provider
+from tplink_py.common import RouterLoginError, provider
 from tplink_py.schema import attributes, choice_errors, option, value_type
 
 RadioBand = Literal["2g", "5g"]
@@ -77,6 +77,8 @@ async def request(call, band, update=None):
             await call("request", FORMS[band], body, retry_session=False)
             return
         result = await call("request", FORMS[band], body)
+    except RouterLoginError:
+        raise
     except Exception:
         # The SG client can include decrypted responses in its errors.
         raise RuntimeError("Wireless request failed. Refresh before retrying.") from None
