@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- After a router login fails, queued operations now report the failure
+  without attempting another login for the same provider configuration.
+  This reduces the risk of locking out the router admin account during a
+  plan. Check connectivity and credentials before starting a new run.
+
 ## v0.2.0 (2026-12-17)
 
 - Added import-first managed resources for wireless radios and networks
