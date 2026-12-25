@@ -10,13 +10,19 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 PLATFORMS = {"linux_amd64", "linux_arm64", "darwin_arm64", "windows_amd64"}
-VERSION = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-[0-9A-Za-z.-]+)?$")
+NUMBER = r"(?:0|[1-9][0-9]*)"
+PRERELEASE_ID = rf"(?:{NUMBER}|[0-9]*[A-Za-z-][0-9A-Za-z-]*)"
+VERSION = re.compile(rf"{NUMBER}\.{NUMBER}\.{NUMBER}(?:-{PRERELEASE_ID}(?:\.{PRERELEASE_ID})*)?")
+
+
+def validate_version(version: str) -> None:
+    if not VERSION.fullmatch(version):
+        raise ValueError(f"Expected bare SemVer such as 0.1.0, got {version!r}")
 
 
 def package(version: str, platform: str, root: Path = ROOT) -> list[Path]:
     """Return zip and versioned manifest paths; reject malformed inputs early."""
-    if not VERSION.fullmatch(version):
-        raise ValueError(f"Expected bare SemVer such as 0.1.0, got {version!r}")
+    validate_version(version)
     if platform not in PLATFORMS:
         raise ValueError(f"Unsupported target platform {platform!r}")
     python_dir = root / "python"

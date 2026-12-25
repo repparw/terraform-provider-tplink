@@ -7,11 +7,7 @@ on:
     paths:
       - 'python/**'
       - 'docs/**'
-      - '.github/workflows/python-ci.yml'
-      - '.github/workflows/python-package.yml'
-      - '.github/workflows/python-release.yml'
-      - '.github/workflows/python-release-cut.yml'
-      - '.github/workflows/python-terraform-acceptance.yml'
+      - '.github/workflows/python-*.yml'
   workflow_dispatch: {}
 
 permissions:

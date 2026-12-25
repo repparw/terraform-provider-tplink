@@ -22,83 +22,79 @@ on:
         type: string
 
 permissions: {}
+concurrency: release-cut
 
-concurrency:
-  group: release-cut
-  cancel-in-progress: false
+env:
+  SHA: ${{ inputs.commit_sha }}
+  VERSION: ${{ inputs.version }}
+  PACKAGE_RUN: ${{ inputs.alpha_pre_tag_package_run_id }}
 
 jobs:
   verify:
-    # Only allow manual release cuts from the trusted repository default branch.
-    if: >-
-      github.repository == 'repparw/terraform-provider-tplink' &&
-      github.event_name == 'workflow_dispatch' &&
-      github.ref == 'refs/heads/main'
+    if: github.repository == 'repparw/terraform-provider-tplink' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
     permissions:
       contents: read
       actions: read
-    outputs:
-      version: ${{ steps.verify.outputs.version }}
-      tag: ${{ steps.verify.outputs.tag }}
-      commit_sha: ${{ steps.verify.outputs.commit_sha }}
-      alpha_package_run_id: ${{ steps.verify.outputs.alpha_package_run_id }}
     steps:
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-python@v6
-        with:
-          python-version: '3.12'
-      - name: Verify main SHA, exact main CI, dependency pin, and Alpha check confirmation
-        id: verify
+      - name: Check the release candidate
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          INPUT_VERSION: ${{ inputs.version }}
-          INPUT_COMMIT_SHA: ${{ inputs.commit_sha }}
-          INPUT_ALPHA_CONFIRMED: ${{ inputs.alpha_pre_tag_check_confirmed }}
-          INPUT_ALPHA_PACKAGE_RUN_ID: ${{ inputs.alpha_pre_tag_package_run_id }}
+          CONFIRMED: ${{ inputs.alpha_pre_tag_check_confirmed }}
         shell: bash
         run: |
-          set -euo pipefail
-          python python/release_cut.py verify \
-            --version "$INPUT_VERSION" \
-            --commit-sha "$INPUT_COMMIT_SHA" \
-            --alpha-confirmed "$INPUT_ALPHA_CONFIRMED" \
-            --alpha-package-run-id "$INPUT_ALPHA_PACKAGE_RUN_ID"
+          [[ "$CONFIRMED" == true ]] || { echo "::error::Confirm the Alpha check first"; exit 1; }
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ && "$PACKAGE_RUN" =~ ^[1-9][0-9]*$ ]]
+          python -c 'import os; from python.package_release import validate_version; validate_version(os.environ["VERSION"])'
+          git rev-list --first-parent HEAD | grep -Fx "$SHA"
+          git switch --detach "$SHA"
+          yq -e '.on | has("workflow_dispatch")' .github/workflows/python-release.yml
+          python python/check_dependency_pin.py
+      - name: Require passing main CI and the package tested on Alpha
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          for workflow in python-ci.yml python-terraform-acceptance.yml python-package.yml; do
+            echo "Checking $workflow for $SHA"
+            run=$(gh run list --workflow "$workflow" --branch main --commit "$SHA" \
+              --json databaseId,event --jq '[.[] | select(.event == "push" or .event == "workflow_dispatch")][0].databaseId')
+            [[ "$run" =~ ^[0-9]+$ ]] || { echo "::error::No matching main run"; exit 1; }
+            gh run view "$run" --json conclusion,jobs | jq -e '
+              .conclusion == "success" and (.jobs | length > 0) and all(.jobs[]; .conclusion == "success")'
+            if [[ "$workflow" == python-package.yml ]]; then
+              [[ "$run" == "$PACKAGE_RUN" ]] || { echo "::error::Check package run $run on Alpha"; exit 1; }
+              gh api "repos/{owner}/{repo}/actions/runs/$run/artifacts" | jq -e '
+                [.artifacts[] | select(.expired == false) | .name] as $names |
+                ["linux_amd64", "linux_arm64", "darwin_arm64", "windows_amd64"]
+                | map("tplink-python-" + .) - $names == []'
+            fi
+          done
 
   cut:
     needs: verify
-    if: >-
-      github.repository == 'repparw/terraform-provider-tplink' &&
-      github.event_name == 'workflow_dispatch' &&
-      github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
     permissions:
       contents: write
       actions: write
     steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@v6
-        with:
-          python-version: '3.12'
-      - name: Create non-overwriting annotated tag and trigger 4-platform release build
+      - name: Create the annotated tag and start the release build
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          RELEASE_VERSION: ${{ needs.verify.outputs.version }}
-          RELEASE_COMMIT_SHA: ${{ needs.verify.outputs.commit_sha }}
-          INPUT_ALPHA_CONFIRMED: ${{ inputs.alpha_pre_tag_check_confirmed }}
-          ALPHA_PACKAGE_RUN_ID: ${{ needs.verify.outputs.alpha_package_run_id }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         shell: bash
         run: |
-          set -euo pipefail
-          python python/release_cut.py cut \
-            --version "$RELEASE_VERSION" \
-            --commit-sha "$RELEASE_COMMIT_SHA" \
-            --alpha-confirmed "$INPUT_ALPHA_CONFIRMED" \
-            --alpha-package-run-id "$ALPHA_PACKAGE_RUN_ID"
+          tag="v$VERSION"
+          gh api --paginate --slurp "repos/$GH_REPO/releases" | jq -e --arg tag "$tag" \
+            'all(.[][]; .tag_name != $tag)' || { echo "::error::Cannot confirm $tag is available"; exit 1; }
+
+          # POST creates a ref and fails if the tag already exists.
+          object=$(gh api "repos/$GH_REPO/git/tags" -f tag="$tag" -f type=commit \
+            -f object="$SHA" -f message="Release $tag (Alpha package run $PACKAGE_RUN)" --jq .sha)
+          gh api "repos/$GH_REPO/git/refs" -f ref="refs/tags/$tag" -f sha="$object"
+
+          # A push made with GITHUB_TOKEN does not trigger the tag workflow.
+          gh workflow run python-release.yml --ref "$tag"
