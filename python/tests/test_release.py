@@ -39,12 +39,18 @@ def test_registry_asset_names_and_manifest(root, platform, suffix):
 
 
 @pytest.mark.parametrize("version", [
-    "pyprovider-v0.1.0", "v0.1.0", "0.1", "../0.1.0", "01.2.3", "1.2.3+bad"
+    "pyprovider-v0.1.0", "v0.1.0", "0.1", "../0.1.0", "01.2.3", "1.2.3+bad",
+    "1.2.3-rc..1", "1.2.3-01", "1.2.3-.1"
 ])
 def test_reject_invalid_versions_before_writing(root, version):
     with pytest.raises(ValueError):
         package(version, "linux_amd64", root)
     assert not (root / "dist" / "release").exists()
+
+
+def test_prerelease_version(root):
+    archive, _ = package("1.2.3-rc.1", "linux_amd64", root)
+    assert archive.name == "terraform-provider-tplink_1.2.3-rc.1_linux_amd64.zip"
 
 
 @pytest.mark.parametrize("platform", [

@@ -1,11 +1,14 @@
 name: Python provider tests
 
 on:
+  push:
+    branches: [main]
   pull_request:
     paths:
       - 'python/**'
       - 'docs/**'
-      - '.github/workflows/python-ci.yml'
+      - '.github/workflows/python-*.yml'
+  workflow_dispatch: {}
 
 permissions:
   contents: read
