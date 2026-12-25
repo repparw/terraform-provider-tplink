@@ -20,6 +20,10 @@ on:
         description: 'Run ID of the main python-package.yml run whose linux_amd64 artifact passed on Alpha'
         required: true
         type: string
+      alpha_pre_tag_artifact_digest:
+        description: 'SHA-256 of the tested tplink-python-linux_amd64 Actions ZIP (sha256:<64 lowercase hex digits>)'
+        required: true
+        type: string
 
 permissions: {}
 concurrency: release-cut
@@ -56,8 +60,10 @@ jobs:
       - name: Require passing main CI and the package tested on Alpha
         env:
           GH_TOKEN: ${{ github.token }}
+          DIGEST: ${{ inputs.alpha_pre_tag_artifact_digest }}
         shell: bash
         run: |
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::Invalid artifact digest"; exit 1; }
           for workflow in python-ci.yml python-terraform-acceptance.yml python-package.yml; do
             echo "Checking $workflow for $SHA"
             run=$(gh run list --workflow "$workflow" --branch main --commit "$SHA" \
@@ -67,10 +73,14 @@ jobs:
               .conclusion == "success" and (.jobs | length > 0) and all(.jobs[]; .conclusion == "success")'
             if [[ "$workflow" == python-package.yml ]]; then
               [[ "$run" == "$PACKAGE_RUN" ]] || { echo "::error::Check package run $run on Alpha"; exit 1; }
-              gh api "repos/{owner}/{repo}/actions/runs/$run/artifacts" | jq -e '
-                [.artifacts[] | select(.expired == false) | .name] as $names |
-                ["linux_amd64", "linux_arm64", "darwin_arm64", "windows_amd64"]
-                | map("tplink-python-" + .) - $names == []'
+              gh api "repos/{owner}/{repo}/actions/runs/$run/artifacts" | jq -e --arg digest "$DIGEST" '
+                [.artifacts[] | select(.expired == false)] as $live |
+                ([$live[] | select(.name == "tplink-python-linux_amd64") | .digest] == [$digest]) and
+                (["linux_amd64", "linux_arm64", "darwin_arm64", "windows_amd64"]
+                 | map("tplink-python-" + .) - [$live[].name] == [])' || {
+                  echo "::error::Missing or changed artifact. Repeat the Alpha check on the latest build."
+                  exit 1
+                }
             fi
           done
 
@@ -87,6 +97,10 @@ jobs:
           GH_REPO: ${{ github.repository }}
         shell: bash
         run: |
+          if [[ "$GITHUB_RUN_ATTEMPT" != 1 ]]; then
+            echo "::error::Start a new release cut so verification runs again."
+            exit 1
+          fi
           tag="v$VERSION"
           gh api --paginate --slurp "repos/$GH_REPO/releases" | jq -e --arg tag "$tag" \
             'all(.[][]; .tag_name != $tag)' || { echo "::error::Cannot confirm $tag is available"; exit 1; }

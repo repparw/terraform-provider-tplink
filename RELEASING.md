@@ -53,16 +53,22 @@ history.
 After merging, wait for the test, lifecycle and package workflows on
 `main` to pass for the commit you want to release. Use the latest
 `tplink-python-linux_amd64` artifact from that commit's package run for
-the read-only Alpha check in step 6.
+the read-only Alpha check in step 6. Record the SHA-256 of the downloaded
+Actions ZIP before extracting it. Use the outer ZIP that contains the
+provider package and executable.
 
 Run [Cut Python provider release](.github/workflows/python-release-cut.yml)
 from `main`. Enter the version without `v`, the full commit SHA and the
-package run ID from the Actions URL. Confirm the Alpha check only for the
-artifact you tested. Repeat the check if the package was rebuilt.
+package run ID from the Actions URL. Enter the tested ZIP's digest as
+`sha256:<64 lowercase hex digits>`. Repeat the Alpha check if the artifact
+changes, even when a rerun keeps the same run ID.
 
 The workflow creates an unsigned annotated tag and dispatches the build
 with the repository token. Only the cut job needs `contents: write` and
 `actions: write`. Restrict the protected `publish` environment to `v*` tags.
+Keep updates and deletion blocked for `v[0-9]*` tags. Publication checks
+the remote tag against the build commit again after approval.
+If a cut fails before tagging, start a fresh dispatch. Reruns cannot tag.
 If dispatch fails after tagging, check Actions for an existing run before
 retrying with `gh workflow run python-release.yml --ref vX.Y.Z`.
 Never move or recreate the tag.
