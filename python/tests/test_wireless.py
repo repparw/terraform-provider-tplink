@@ -6,6 +6,7 @@ from urllib.parse import parse_qsl
 
 import pytest
 from attrs import asdict
+from pyvider.exceptions import ResourceError
 from tplinkrouterc6u.common.exception import SessionExpired
 
 from tplink_py import TPLinkProvider
@@ -102,7 +103,7 @@ def test_noop_create_delete_and_band_change_do_not_write(router):
 def test_stale_plan_and_incomplete_read_fail_before_write(router):
     ctx = context(channel="36")
     router.raw["htmode"] = "40"
-    with pytest.raises(RuntimeError, match="replan"):
+    with pytest.raises(ResourceError, match="replan"):
         asyncio.run(WirelessRadio()._update_apply(ctx))
     del router.raw["htmode"]
     with pytest.raises(RuntimeError, match="htmode"):

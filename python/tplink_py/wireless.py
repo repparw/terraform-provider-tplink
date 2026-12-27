@@ -7,7 +7,7 @@ from pyvider.data_sources import BaseDataSource, register_data_source
 from pyvider.resources import BaseResource, register_resource
 from pyvider.schema import s_data_source, s_resource
 
-from tplink_py.common import RouterLoginError, provider
+from tplink_py.common import RouterLoginError, provider, unchanged_row
 from tplink_py.schema import attributes, choice_errors, option, value_type
 
 RadioBand = Literal["2g", "5g"]
@@ -169,8 +169,7 @@ class WirelessRadio(BaseResource):
                 changes[key] = wanted
             if not changes:
                 return current, None
-            if current != ctx.state:
-                raise RuntimeError("Radio changed since planning. Refresh and replan.")
+            unchanged_row("Radio", ctx.state, current)
             # Channel and width are coupled. Preserve the live companion value.
             if changes.keys() & {"channel", "htmode"}:
                 for key in ("channel", "htmode"):

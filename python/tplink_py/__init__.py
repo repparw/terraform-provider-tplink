@@ -67,8 +67,8 @@ class TPLinkProvider(BaseProvider):
         """Caller holds the session lock across a single call or a read/write/read."""
         if self.router is None:
             raise RuntimeError("TP-Link provider has not been configured")
-        # A transport timeout can leave a write outcome unknown. Only the
-        # router's explicit session rejection permits a single retry.
+        # Only reads can retry once. Mutations pass retry_session=False
+        # because expiry may occur during the client's internal read-back.
         while True:
             if not self._authenticated:
                 await self._authorize()
@@ -78,8 +78,11 @@ class TPLinkProvider(BaseProvider):
             except SessionExpired:
                 self._authenticated = False
                 if not retry_session:
-                    raise
+                    break
                 retry_session = False
+        # Upstream includes the raw response in SessionExpired. Keep its
+        # type, but leave the exception handler before raising a safe error.
+        raise SessionExpired("Router session expired. Refresh before retrying.")
 
     async def close(self):
         if self.router is not None:
