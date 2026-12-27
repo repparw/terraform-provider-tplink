@@ -2,11 +2,10 @@
 from attrs import define
 from ipaddress import IPv4Address
 from macaddress import EUI48
-from pyvider.exceptions import ResourceError
 from pyvider.resources import BaseResource, ResourceContext, register_resource
 from pyvider.schema import PvsSchema, a_str, a_unknown, s_resource
 
-from tplink_py.common import provider, safe_call
+from tplink_py.common import provider, safe_call, unchanged_row
 from tplink_py.schema import attributes, option
 
 
@@ -61,14 +60,7 @@ async def verified_reservation(call, mac, expected=None, configured_mac=None):
 
 async def unchanged_reservation(call, previous, *, deleting=False):
     current = await verified_reservation(call, previous.mac, configured_mac=previous.mac)
-    if current is None and deleting:
-        return None
-    if current != previous:
-        raise ResourceError(
-            "DHCP reservation changed since planning. Refresh and replan.",
-            context={"terraform.summary": "DHCP reservation changed"},
-        )
-    return current
+    return unchanged_row("DHCP reservation", previous, current, deleting=deleting)
 
 
 @register_resource("tplink_dhcp_reservation")

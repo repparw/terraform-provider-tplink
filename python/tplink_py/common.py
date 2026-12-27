@@ -1,7 +1,7 @@
 """Shared runtime helpers with no router-specific protocol duplication."""
 
 
-from pyvider.exceptions import ProviderError
+from pyvider.exceptions import ProviderError, ResourceError
 
 
 class RouterLoginError(ProviderError):
@@ -29,6 +29,18 @@ def matching_forward(rules, name):
     if len(matches) > 1:
         raise RuntimeError("ambiguous duplicate port-forward name; refusing write")
     return matches[0] if matches else None
+
+
+def unchanged_row(label, previous, current, *, deleting=False):
+    """Reject stale plans, allowing deletion of an already absent row."""
+    if current is None and deleting:
+        return None
+    if current != previous:
+        raise ResourceError(
+            f"{label} changed since planning. Refresh and replan.",
+            context={"terraform.summary": f"{label} changed"},
+        )
+    return current
 
 
 async def safe_call(call, method, *args, **kwargs):
