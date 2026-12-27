@@ -9,7 +9,12 @@ def respond(router, db, path, body, save):
     fields = dict(parse_qsl(body, keep_blank_values=True))
     op = fields.pop("operation")
     forms = {
-        router._url_ipv4_dhcps: {"enable": "on", "leasetime": "120", "domain": "local"},
+        # AX55 setting form from the client's test_set_ipv4_dhcps fixture.
+        router._url_ipv4_dhcps: {
+            "enable": "on", "leasetime": "120", "ipaddr_start": "192.168.0.2",
+            "ipaddr_end": "192.168.0.253", "gateway": "192.168.0.1",
+            "pri_dns": "", "snd_dns": "", "domain": "",
+        },
         router._url_device_isolation_enable: {"enable": "false"},
         router._url_device_isolation_list: [{"mac": MAC, "name": "printer"}],
         router._url_access_control_enable: {"enable": "off"},
@@ -46,6 +51,12 @@ def respond(router, db, path, body, save):
         row.insert(0, json.loads(fields["new"]))
     elif op == "remove":
         row.pop(int(fields["index"]))
+    elif op == "update" and path == router._url_vpn_client_user_list:
+        # Upstream #311 uses flat fields for VPN device assignments.
+        assert fields["key"] == fields["mac"] and fields["access"] in ("on", "off")
+        assert "old" not in fields and "new" not in fields
+        device, = (item for item in row if item["mac"] == fields["mac"])
+        device["access"] = fields["access"]
     elif op == "update":
         index = row.index(json.loads(fields["old"]))
         updated = json.loads(fields["new"])

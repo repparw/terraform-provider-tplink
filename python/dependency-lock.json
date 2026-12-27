@@ -1,5 +1,5 @@
 {
-  "repository": "repparw/TP-Link-Archer-C6U",
-  "ref": "refs/heads/fix/provider-mesh-probes",
-  "commit": "becf727f533430bac348ad1a1e7cc7404b980c34"
+  "repository": "AlexandrErohin/TP-Link-Archer-C6U",
+  "ref": "refs/tags/v5.48.0",
+  "commit": "2524f5819dc5ac6763257ca967674f0ad5821177"
 }

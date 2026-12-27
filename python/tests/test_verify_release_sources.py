@@ -5,13 +5,14 @@ import json
 from pathlib import Path
 import sys
 import tarfile
+from unittest.mock import patch
 import zipfile
 
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from verify_release_sources import verify  # noqa: E402
-from collect_release_sources import google_legacy_notice  # noqa: E402
+from collect_release_sources import google_legacy_notice, router_source  # noqa: E402
 
 
 def tarball(files):
@@ -70,6 +71,21 @@ def release(tmp_path):
                 archive.writestr(name, data)
     write()
     return tmp_path, rows, write
+
+
+@pytest.mark.parametrize("ref", ["refs/heads/fix/provider-mesh-probes", "refs/tags/v5.48.0"])
+def test_router_source_uses_exact_ref_and_checks_commit(tmp_path, ref):
+    lock = {"repository": "example/router", "ref": ref, "commit": "a" * 40}
+    with patch("collect_release_sources.command",
+               side_effect=[b"", b"", b"a" * 40, b"archive"]) as git:
+        assert router_source(lock, tmp_path) == b"archive"
+        fetch, archive = git.call_args_list[1], git.call_args_list[-1]
+        assert "fetch" in fetch.args and ref in fetch.args
+        assert "archive" in archive.args and lock["commit"] in archive.args
+
+    with patch("collect_release_sources.command", side_effect=[b"", b"", b"b" * 40]):
+        with pytest.raises(RuntimeError, match="differs from reviewed commit"):
+            router_source(lock, tmp_path)
 
 
 def test_valid_corresponding_sources(release):
