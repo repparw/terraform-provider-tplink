@@ -9,6 +9,11 @@ description: |-
 
 A static DHCP address assignment. Identified by the device MAC address, which is also the import ID. The router matches update payloads by row contents, so changing the MAC address replaces the row.
 
+Before an update or deletion, the provider checks the reservation against the
+state used to plan the change. If the IP address, hostname or enabled flag
+changed, refresh and create a new plan. Deleting an already absent reservation
+succeeds without a router write.
+
 ## Example Usage
 
 ```terraform

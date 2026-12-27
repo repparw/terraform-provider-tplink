@@ -1,9 +1,15 @@
 """No network access: resource lifecycle, import and data-source projections."""
 import asyncio
 from types import SimpleNamespace as Obj
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
+
+import pytest
+from pyvider.exceptions import ResourceError
+from tplinkrouterc6u import SessionExpired
+
+from tplink_py import TPLinkProvider
 from tplink_py.dhcp_reservation import (
-    DHCPReservation, DHCPConfig, verified_reservation, normalized_mac,
+    DHCPReservation, DHCPConfig, verified_reservation, normalized_mac, state_from_reservation,
 )
 from tplink_py.port_forward import PortForward, verified_forward
 from tplink_py.data_sources import Router, Devices, Reservations, Forwards
@@ -29,31 +35,80 @@ def test_dhcp_known_fields_verified():
     row = Obj(macaddr="AA-BB-CC-DD-EE-FF", ipaddr="192.168.0.20",
               hostname="actual", enabled=True)
     desired = DHCPConfig("AA-BB-CC-DD-EE-FF", "192.168.0.20", "desired", True)
-    fake = Obj(call=AsyncMock(return_value=[row]))
+    with pytest.raises(RuntimeError, match="different"):
+        run(verified_reservation(AsyncMock(return_value=[row]), desired.mac, desired))
+
+
+@pytest.mark.parametrize("operation", ["_update_apply", "_delete_apply"])
+@pytest.mark.parametrize("change", [{"ipaddr": "192.168.0.99"}, {"hostname": "new"}, {"enabled": False}])
+def test_dhcp_refuses_stale_plan(operation, change):
+    row = Obj(macaddr="AA-BB-CC-DD-EE-FF", ipaddr="192.168.0.20",
+              hostname="printer", enabled=True)
+    old = state_from_reservation(row)
+    changed = Obj(**(vars(row) | change))
+    call = AsyncMock(return_value=[changed])
+    fake = Obj(lock=asyncio.Lock(), call_locked=call)
+    plan = DHCPConfig(old.mac, "192.168.0.21", "office")
     with patch("tplink_py.dhcp_reservation.provider", return_value=fake):
-        try:
-            run(verified_reservation(desired.mac, desired))
-        except RuntimeError as err:
-            assert "different" in str(err)
-        else:
-            raise AssertionError("mismatch accepted")
+        with pytest.raises(ResourceError, match="Refresh and replan"):
+            run(getattr(DHCPReservation(), operation)(Obj(config=plan, state=old)))
+    call.assert_awaited_once_with("get_ipv4_reservations")
+
+
+def test_missing_reservation_blocks_update_but_delete_is_idempotent():
+    old = state_from_reservation(Obj(macaddr="AA-BB-CC-DD-EE-FF", ipaddr="192.168.0.20",
+                                     hostname="printer", enabled=True))
+    ctx = Obj(config=DHCPConfig(old.mac, "192.168.0.21"), state=old)
+    fake = Obj(lock=asyncio.Lock(), call_locked=AsyncMock(side_effect=[[], []]))
+    with patch("tplink_py.dhcp_reservation.provider", return_value=fake):
+        with pytest.raises(ResourceError, match="Refresh and replan"):
+            run(DHCPReservation()._update_apply(ctx))
+        run(DHCPReservation()._delete_apply(ctx))
+    assert [c.args[0] for c in fake.call_locked.await_args_list] == ["get_ipv4_reservations"] * 2
+
+
+@pytest.mark.parametrize("operation,method", [
+    ("_create_apply", "add_ipv4_reservation"),
+    ("_update_apply", "update_ipv4_reservation"),
+    ("_delete_apply", "delete_ipv4_reservation"),
+])
+@pytest.mark.parametrize("error", [TimeoutError, SessionExpired])
+def test_dhcp_write_is_not_replayed(operation, method, error):
+    row = Obj(macaddr="AA-BB-CC-DD-EE-FF", ipaddr="192.168.0.20",
+              hostname="printer", enabled=True)
+    client = TPLinkProvider()
+    client.router = Mock()
+    client._authenticated = True
+    client.router.get_ipv4_reservations.return_value = [] if operation == "_create_apply" else [row]
+    write = getattr(client.router, method)
+    write.side_effect = error("private response")
+    ctx = Obj(config=DHCPConfig(row.macaddr, "192.168.0.21"), state=state_from_reservation(row))
+    with patch("tplink_py.dhcp_reservation.provider", return_value=client):
+        with pytest.raises(RuntimeError, match="Refresh before retrying") as exc:
+            run(getattr(DHCPReservation(), operation)(ctx))
+    assert "private response" not in str(exc.value)
+    write.assert_called_once()
+    client.router.authorize.assert_not_called()
 
 
 def test_dhcp_in_place_update():
     row = Obj(macaddr="AA-BB-CC-DD-EE-FF", ipaddr="192.168.0.21",
               hostname="updated", enabled=False)
-    fake = Obj(call=AsyncMock(return_value=[row]))
+    previous = Obj(macaddr=row.macaddr, ipaddr="192.168.0.20",
+                   hostname="printer", enabled=True)
+    call = AsyncMock(side_effect=[[previous], None, [row]])
+    fake = Obj(lock=asyncio.Lock(), call_locked=call)
     plan = DHCPConfig("aa:bb:cc:dd:ee:ff", "192.168.0.21", "updated", False)
-    old = Obj(mac="AA-BB-CC-DD-EE-FF")
+    old = state_from_reservation(previous)
     with patch("tplink_py.dhcp_reservation.provider", return_value=fake):
         state, private = run(DHCPReservation()._update_apply(
             Obj(config=plan, state=old)))
     assert state.ip == plan.ip
     assert state.mac == plan.mac
     assert private is None
-    assert fake.call.await_args_list[0].args[0] == "update_ipv4_reservation"
-    assert fake.call.await_args_list[0].kwargs == {
-        "ipaddr": plan.ip, "comment": plan.hostname, "enable": False
+    assert call.await_args_list[1].args[0] == "update_ipv4_reservation"
+    assert call.await_args_list[1].kwargs == {
+        "ipaddr": plan.ip, "comment": plan.hostname, "enable": False, "retry_session": False
     }
 
 
