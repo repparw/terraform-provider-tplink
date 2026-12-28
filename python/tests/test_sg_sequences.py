@@ -6,12 +6,13 @@ from unittest.mock import Mock, patch
 
 import pytest
 from pyvider.exceptions import ResourceError
-from requests.exceptions import ReadTimeout
+from requests.exceptions import ConnectionError, ReadTimeout
 from tplinkrouterc6u import SessionExpired, TplinkRouterSG
 from tplinkrouterc6u.common.exception import ClientError
 
 from tplink_py import TPLinkProvider
 from tplink_py.dhcp_reservation import DHCPConfig, DHCPReservation, DHCPState
+from tplink_py.inventory import read_router
 from tplink_py.settings import ClientConfig, Isolation, Switch, VPNClient
 
 
@@ -120,6 +121,30 @@ def test_client_error_hides_response_without_reauthenticating(sg):
     assert "private response" not in str(caught.value)
     assert caught.value.__context__ is None
     client.router.authorize.assert_not_called()
+
+
+@pytest.mark.parametrize("operation", ["get_firmware", "get_ipv4_port_forwards", "logout", "inventory"])
+def test_transport_failure_drops_session_url(sg, operation):
+    client, _ = sg
+    router = client.router
+
+    def fail(url, **kwargs):
+        assert ";stok=mock/" in url
+        raise ConnectionError(f"Request failed for {url}")
+
+    with patch("tplinkrouterc6u.client.sg.post", side_effect=fail) as post, pytest.raises(ClientError) as caught:
+        if operation == "inventory":
+            with patch("tplink_py.inventory.TplinkRouterSG", return_value=router):
+                read_router("http://mock.invalid", "unused", 10)
+        elif operation == "logout":
+            asyncio.run(client.close())
+        else:
+            asyncio.run(client.call(operation))
+    assert "stok" not in str(caught.value)
+    assert caught.value.__context__ is None
+    # Inventory makes a second request for logout in its finally block.
+    assert post.call_count == (2 if operation == "inventory" else 1)
+    assert router.authorize.call_count == (1 if operation == "inventory" else 0)
 
 
 def test_repeated_expiry_hides_response(sg):
