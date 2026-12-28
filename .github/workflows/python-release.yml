@@ -3,67 +3,28 @@ name: Release Python provider
 on:
   push:
     tags: ['v[0-9]*']
+  workflow_dispatch: {}
 
 permissions:
   contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   release:
     # A tag alone never publishes a release. Publish requires an approved
     # GitHub Actions environment and an imported private signing key.
-    if: github.repository == 'repparw/terraform-provider-tplink'
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-latest
-            platform: linux_amd64
-          - os: ubuntu-24.04-arm
-            platform: linux_arm64
-          - os: macos-latest
-            platform: darwin_arm64
-          - os: windows-latest
-            platform: windows_amd64
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-python@v6
-        with:
-          python-version: '3.12'
-      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
-        with:
-          terraform_version: '1.17.1'
-          terraform_wrapper: false
-      - name: Verify reviewed library tag is still immutable
-        run: python python/check_dependency_pin.py
-      - name: Install dependencies and PyInstaller
-        run: |
-          python -m pip install -e './python[test]'
-          python -m pip install 'pyinstaller>=6.14,<7'
-      - name: Bundle, verify and package provider
-        shell: bash
-        run: |
-          set -euo pipefail
-          VERSION="${GITHUB_REF_NAME#v}"
-          export PYVIDER_PROVIDER_VERSION="$VERSION"
-          python python/build_frozen.py
-          python python/validate_frozen.py
-          python python/package_release.py "$VERSION" "${{ matrix.platform }}"
-          python python/collect_release_sources.py "$VERSION" "${{ matrix.platform }}"
-          python python/verify_release_sources.py "$VERSION" "${{ matrix.platform }}"
-          python -m pytest -q python/tests/test_release.py
-          python python/validate_registry_package.py "$VERSION" "${{ matrix.platform }}"
-      - uses: actions/upload-artifact@v6
-        with:
-          name: release-${{ matrix.platform }}
-          if-no-files-found: error
-          path: |
-            dist/release/*.zip
-            dist/release/*_manifest.json
+    if: >-
+      github.repository == 'repparw/terraform-provider-tplink' &&
+      startsWith(github.ref, 'refs/tags/v')
+    uses: ./.github/workflows/python-package.yml
+    with:
+      release: true
 
   publish:
     needs: release
-    if: github.repository == 'repparw/terraform-provider-tplink'
     runs-on: ubuntu-latest
     environment: publish
     permissions:
@@ -72,6 +33,8 @@ jobs:
       # Checkout must precede downloads: checkout's workspace cleanup deletes
       # anything unpacked in dist/release when it runs second.
       - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v7
         with:
           pattern: release-*
@@ -146,7 +109,17 @@ jobs:
         run: |
           set -euo pipefail
           VERSION="${GITHUB_REF_NAME#v}"
-          gh release create "$GITHUB_REF_NAME" --title "v$VERSION" \
+          # Resolve the full tag ref to its commit, including annotated tags.
+          commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF" --jq .sha)
+          if [[ "$commit" != "$GITHUB_SHA" ]]; then
+            echo "::error::Release tag no longer points to the commit that built these artifacts."
+            exit 1
+          fi
+          flags=(--verify-tag --title "v$VERSION")
+          if [[ "$VERSION" == *-* ]]; then
+            flags+=(--prerelease --latest=false)
+          fi
+          gh release create "$GITHUB_REF_NAME" "${flags[@]}" \
             --notes "Python provider release; see RELEASING.md for verification steps." \
             "terraform-provider-tplink_${VERSION}_"*.zip \
             "tplink-provider-sources_${VERSION}_"*.zip \
