@@ -5,7 +5,7 @@ from macaddress import EUI48
 from pyvider.resources import BaseResource, ResourceContext, register_resource
 from pyvider.schema import PvsSchema, a_str, a_unknown, s_resource
 
-from tplink_py.common import provider
+from tplink_py.common import provider, safe_call, unchanged_row
 from tplink_py.schema import attributes, option
 
 
@@ -44,8 +44,8 @@ def state_from_reservation(row, configured_mac=None):
     )
 
 
-async def verified_reservation(mac, expected=None, configured_mac=None):
-    rows = await provider().call("get_ipv4_reservations")
+async def verified_reservation(call, mac, expected=None, configured_mac=None):
+    rows = await safe_call(call, "get_ipv4_reservations")
     match = select_reservation(rows, mac)
     if expected is not None:
         if match is None:
@@ -56,6 +56,11 @@ async def verified_reservation(mac, expected=None, configured_mac=None):
                 or match.enabled != expected.enabled):
             raise RuntimeError("Router returned DHCP fields different from the plan")
     return state_from_reservation(match, configured_mac) if match else None
+
+
+async def unchanged_reservation(call, previous, *, deleting=False):
+    current = await verified_reservation(call, previous.mac, configured_mac=previous.mac)
+    return unchanged_row("DHCP reservation", previous, current, deleting=deleting)
 
 
 @register_resource("tplink_dhcp_reservation")
@@ -98,17 +103,21 @@ class DHCPReservation(BaseResource):
 
     async def _create_apply(self, ctx: ResourceContext):
         cfg = ctx.config
-        if await verified_reservation(cfg.mac):
-            raise RuntimeError("Existing DHCP reservation must be imported")
-        await provider().call(
-            "add_ipv4_reservation", cfg.mac, cfg.ip,
-            comment=cfg.hostname or "", enable=cfg.enabled)
-        return await verified_reservation(cfg.mac, cfg, cfg.mac), None
+        client = provider()
+        async with client.lock:
+            call = client.call_locked
+            if await verified_reservation(call, cfg.mac):
+                raise RuntimeError("Existing DHCP reservation must be imported")
+            # Each library mutation includes a read-back. Session expiry there
+            # cannot establish that the write failed, so never replay it.
+            await safe_call(call, "add_ipv4_reservation", cfg.mac, cfg.ip,
+                            comment=cfg.hostname or "", enable=cfg.enabled, retry_session=False)
+            return await verified_reservation(call, cfg.mac, cfg, cfg.mac), None
 
     async def read(self, ctx: ResourceContext):
         if ctx.state is None:
             return None
-        return await verified_reservation(ctx.state.mac,
+        return await verified_reservation(provider().call, ctx.state.mac,
                                           configured_mac=ctx.state.mac)
 
     async def _update_apply(self, ctx: ResourceContext):
@@ -124,20 +133,29 @@ class DHCPReservation(BaseResource):
                 and cfg.enabled == getattr(ctx.state, "enabled", None)):
             return DHCPState(cfg.mac, cfg.ip, cfg.hostname, cfg.enabled,
                              id=normalized_mac(cfg.mac)), None
-        await provider().call(
-            "update_ipv4_reservation", cfg.mac, ipaddr=cfg.ip,
-            comment=cfg.hostname, enable=cfg.enabled)
-        return await verified_reservation(cfg.mac, cfg, cfg.mac), None
+        client = provider()
+        async with client.lock:
+            call = client.call_locked
+            await unchanged_reservation(call, ctx.state)
+            await safe_call(call, "update_ipv4_reservation", cfg.mac, ipaddr=cfg.ip,
+                            comment=cfg.hostname, enable=cfg.enabled, retry_session=False)
+            return await verified_reservation(call, cfg.mac, cfg, cfg.mac), None
 
     async def _delete_apply(self, ctx: ResourceContext):
-        if ctx.state is not None and await verified_reservation(ctx.state.mac):
-            await provider().call("delete_ipv4_reservation", ctx.state.mac)
-            if await verified_reservation(ctx.state.mac):
+        if ctx.state is None:
+            return
+        client = provider()
+        async with client.lock:
+            call = client.call_locked
+            if await unchanged_reservation(call, ctx.state, deleting=True) is None:
+                return
+            await safe_call(call, "delete_ipv4_reservation", ctx.state.mac, retry_session=False)
+            if await verified_reservation(call, ctx.state.mac):
                 raise RuntimeError("DHCP reservation remained after deletion")
 
     async def import_state(self, ctx: ResourceContext, import_id: str):
         mac = normalized_mac(import_id)
-        state = await verified_reservation(mac, configured_mac=mac)
+        state = await verified_reservation(provider().call, mac, configured_mac=mac)
         if state is None:
             raise RuntimeError("DHCP reservation to import does not exist")
         return state

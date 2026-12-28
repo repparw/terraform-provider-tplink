@@ -5,7 +5,7 @@ from attrs import define
 from pyvider.resources import BaseResource, ResourceContext, register_resource
 from pyvider.schema import PvsSchema, a_str, a_unknown, s_resource
 
-from tplink_py.common import matching_forward, provider
+from tplink_py.common import matching_forward, provider, safe_call, unchanged_row
 from tplink_py.schema import attributes, choice_errors, option
 
 
@@ -45,8 +45,8 @@ def state_from_rule(rule, configured_protocol=None):
     )
 
 
-async def verified_forward(name, expected=None, configured_protocol=None):
-    rules = await provider().call("get_ipv4_port_forwards")
+async def verified_forward(call, name, expected=None, configured_protocol=None):
+    rules = await safe_call(call, "get_ipv4_port_forwards")
     match = matching_forward(rules, name)
     if expected is not None:
         if match is None:
@@ -62,6 +62,11 @@ async def verified_forward(name, expected=None, configured_protocol=None):
     return state_from_rule(
         match, configured_protocol or (expected.protocol if expected else None)
     ) if match else None
+
+
+async def unchanged_forward(call, previous, *, deleting=False):
+    current = await verified_forward(call, previous.name, configured_protocol=previous.protocol)
+    return unchanged_row("Port forward", previous, current, deleting=deleting)
 
 
 @register_resource("tplink_port_forward")
@@ -85,45 +90,54 @@ class PortForward(BaseResource):
 
     async def _create_apply(self, ctx: ResourceContext):
         cfg = ctx.config
-        if await verified_forward(cfg.name):
-            raise RuntimeError(
-                "Existing port forward must be imported instead of created")
-        await provider().call(
-            "add_ipv4_port_forward",
-            cfg.name, cfg.external_port, cfg.internal_port,
-            cfg.ip, protocol=cfg.protocol, enable=cfg.enabled)
-        return await verified_forward(cfg.name, cfg), None
+        client = provider()
+        async with client.lock:
+            call = client.call_locked
+            if await verified_forward(call, cfg.name):
+                raise RuntimeError(
+                    "Existing port forward must be imported instead of created")
+            await safe_call(
+                call, "add_ipv4_port_forward", cfg.name, cfg.external_port,
+                cfg.internal_port, cfg.ip, protocol=cfg.protocol, enable=cfg.enabled,
+                retry_session=False)
+            return await verified_forward(call, cfg.name, cfg), None
 
     async def read(self, ctx: ResourceContext):
         if ctx.state is None:
             return None
         return await verified_forward(
-            ctx.state.name, configured_protocol=ctx.state.protocol)
+            provider().call, ctx.state.name, configured_protocol=ctx.state.protocol)
 
     async def _update_apply(self, ctx: ResourceContext):
         cfg = ctx.config
         if not ctx.state or cfg.name != ctx.state.name:
             raise RuntimeError(
                 "Changing a port-forward name requires replacement")
-        # The library updater selects the first matching name. Reject
-        # duplicate names before writing; external UI changes can still race.
-        if await verified_forward(cfg.name) is None:
-            raise RuntimeError("Port forward disappeared before update")
-        await provider().call(
-            "update_ipv4_port_forward", cfg.name,
-            external_port=cfg.external_port,
-            internal_port=cfg.internal_port,
-            ipaddr=cfg.ip, protocol=cfg.protocol, enable=cfg.enabled)
-        return await verified_forward(cfg.name, cfg), None
+        client = provider()
+        async with client.lock:
+            call = client.call_locked
+            await unchanged_forward(call, ctx.state)
+            await safe_call(
+                call, "update_ipv4_port_forward", cfg.name,
+                external_port=cfg.external_port, internal_port=cfg.internal_port,
+                ipaddr=cfg.ip, protocol=cfg.protocol, enable=cfg.enabled,
+                retry_session=False)
+            return await verified_forward(call, cfg.name, cfg), None
 
     async def import_state(self, ctx: ResourceContext, import_id: str):
-        state = await verified_forward(import_id)
+        state = await verified_forward(provider().call, import_id)
         if state is None:
             raise RuntimeError("Port forward to import does not exist")
         return state
 
     async def _delete_apply(self, ctx: ResourceContext):
-        if ctx.state and await verified_forward(ctx.state.name):
-            await provider().call("delete_ipv4_port_forward", ctx.state.name)
-            if await verified_forward(ctx.state.name):
+        if ctx.state is None:
+            return
+        client = provider()
+        async with client.lock:
+            call = client.call_locked
+            if await unchanged_forward(call, ctx.state, deleting=True) is None:
+                return
+            await safe_call(call, "delete_ipv4_port_forward", ctx.state.name, retry_session=False)
+            if await verified_forward(call, ctx.state.name):
                 raise RuntimeError("Port forward remained after deletion")

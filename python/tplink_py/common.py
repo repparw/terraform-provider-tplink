@@ -1,7 +1,7 @@
 """Shared runtime helpers with no router-specific protocol duplication."""
 
 
-from pyvider.exceptions import ProviderError
+from pyvider.exceptions import ProviderError, ResourceError
 
 
 class RouterLoginError(ProviderError):
@@ -31,10 +31,23 @@ def matching_forward(rules, name):
     return matches[0] if matches else None
 
 
+def unchanged_row(label, previous, current, *, deleting=False):
+    """Reject stale plans, allowing deletion of an already absent row."""
+    if current is None and deleting:
+        return None
+    if current != previous:
+        raise ResourceError(
+            f"{label} changed since planning. Refresh and replan.",
+            context={"terraform.summary": f"{label} changed"},
+        )
+    return current
+
+
 async def safe_call(call, method, *args, **kwargs):
     try:
         return await call(method, *args, **kwargs)
     except RouterLoginError:
         raise
     except Exception:
-        raise RuntimeError(f"Router operation {method} failed. Refresh before retrying.") from None
+        pass  # Leave the handler so the raw response is absent from __context__.
+    raise RuntimeError(f"Router operation {method} failed. Refresh before retrying.") from None

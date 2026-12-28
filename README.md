@@ -110,10 +110,11 @@ admin session: a provider read or write can evict a web-UI session, and
 repeated incorrect passwords may trigger a long lockout. The provider does
 not retry failed credentials.
 
-A transport timeout can occur *after* a router write has succeeded. The
-provider retries only when the router explicitly reports session expiry,
-not after ambiguous network errors. Review plans before applying changes,
-particularly for existing network rules.
+The provider can retry a read once when the client reports session expiry.
+A write may have succeeded even if the response or the verification read
+fails. The provider does not repeat the write. Refresh and review a new plan
+before retrying. Other clients can still edit the router between the final
+state check and the write.
 
 The AX23 v2 generates new RSA keys on every reboot. This version removes
 `password_key_pin`, `auth_key_pin` and the key probe. If you relied on

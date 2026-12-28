@@ -11,6 +11,10 @@
   This reduces the risk of locking out the router admin account during a
   plan. Check connectivity and credentials before starting a new run.
 
+- The provider checks for external edits before updating or deleting DHCP
+  reservations and port forwards. If a write loses its reply or the session
+  expires during verification, refresh and review a new plan before retrying.
+
 ## v0.2.0 (2026-12-17)
 
 - Added import-first managed resources for wireless radios and networks
