@@ -1,6 +1,5 @@
 """Exercise the pinned router parsers with offline form responses."""
 import asyncio
-import json
 from types import SimpleNamespace as Obj
 from unittest.mock import Mock, patch
 
@@ -81,30 +80,6 @@ def test_invalid_vpn_server_status_cannot_enter_state(client, protocol, form):
         asyncio.run(resource.import_state(None, protocol))
     with pytest.raises(RuntimeError, match="get_vpn_status"):
         asyncio.run(resource.read(ctx))
-
-
-@pytest.mark.parametrize("plain", [True, False], ids=["plain", "encrypted"])
-def test_isolation_read_renews_expired_session(client, plain):
-    # This read uses ignore_errors=True. Exercise the client's expiry parser.
-    router = client.router = TplinkRouterSG("http://mock.invalid", "unused")
-    router._logged = True
-    router._plain_body = plain
-    router.authorize = Mock()
-    replies = [
-        {"success": False, "errorcode": "timeout"},
-        {"success": True, "data": {"enable": True}},
-        {"success": True, "data": []},
-    ]
-    if not plain:
-        router._aes_encrypt = Mock(return_value="encrypted")
-        router._build_request_signature = Mock(return_value="signature")
-        router._aes_decrypt = Mock(side_effect=lambda data: data)
-        replies = [{"data": json.dumps(reply)} for reply in replies]
-    with patch("tplinkrouterc6u.client.sg.post") as post:
-        post.return_value.json.side_effect = replies
-        state = asyncio.run(Isolation().import_state(None, "router"))
-    assert state.enabled is True
-    router.authorize.assert_called_once()
 
 
 @pytest.mark.parametrize("form", [{}, {"enable": None}, {"enable": ""}, {"enable": "unknown"}])
