@@ -9,6 +9,12 @@ description: |-
 
 A port forwarding (virtual server) rule. Identified by its name, which is also the import ID. Renaming a rule replaces it.
 
+Before updating or deleting a rule, the provider checks its destination IP,
+ports, protocol and enabled flag against the saved plan. If the rule changed,
+refresh and create a new plan. Deleting an already absent rule succeeds
+without a write. If a write times out or the session expires during it,
+refresh before retrying because the router may have accepted the change.
+
 ## Example Usage
 
 ```terraform

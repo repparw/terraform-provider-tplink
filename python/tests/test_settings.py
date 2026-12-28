@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 from attrs import asdict
+from pyvider.exceptions import ResourceError
 
 from tplink_py.observations import VPNClientData
 from tplink_py.settings import (
@@ -30,7 +31,7 @@ def test_unimported_settings_never_create_or_delete_hardware(resource):
 
 def test_policy_drift_aborts_before_write():
     call = AsyncMock(return_value=Obj(enable=False, mode="whitelist"))
-    with pytest.raises(RuntimeError, match="replan"):
+    with pytest.raises(ResourceError, match="replan"):
         update(AccessControl(), AccessConfig(False, "blacklist"), AccessConfig(True), call)
     assert call.await_count == 1
 

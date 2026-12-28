@@ -9,7 +9,7 @@ from pyvider.schema import s_resource
 from tplinkrouterc6u.common.package_enum import Connection, VPN
 from tplinkrouterc6u import TplinkRouterSG
 
-from tplink_py.common import provider, safe_call
+from tplink_py.common import provider, safe_call, unchanged_row
 from tplink_py.dhcp_reservation import normalized_mac
 from tplink_py.schema import attributes, choice_errors, option
 from tplink_py.wireless import verify_settings
@@ -67,8 +67,7 @@ class Setting(BaseResource):
                        if getattr(cfg, f.name) is not None and getattr(cfg, f.name) != getattr(current, f.name)}
             if not changes:
                 return current, None
-            if current != ctx.state:
-                raise RuntimeError("Setting changed since planning. Refresh and replan.")
+            unchanged_row("Setting", ctx.state, current)
             desired = evolve(current, **changes)
             await self.write(call, current, desired)
             return await self.verify(call, desired), None
@@ -187,16 +186,20 @@ class ClientConfig(Switch):
 class VPNClient(Setting):
     config_class = state_class = ClientConfig
 
-    async def fetch(self, call, key):
-        s = await safe_call(call, "get_vpn_client_status")
-        active = [p.id for p in s.servers if p.active]
+    @staticmethod
+    def from_status(status):
+        active = [p.id for p in status.servers if p.active]
         if len(active) > 1 or (active and not active[0]):
             raise RuntimeError("Ambiguous active VPN profile")
-        return ClientConfig(s.enabled, active[0] if active else "")
+        return ClientConfig(status.enabled, active[0] if active else "")
+
+    async def fetch(self, call, key):
+        return self.from_status(await safe_call(call, "get_vpn_client_status"))
 
     async def write(self, call, old, new):
         if new.server_id != old.server_id:
             s = await safe_call(call, "get_vpn_client_status")
+            unchanged_row("VPN client", old, self.from_status(s))
             target = new.server_id or old.server_id
             if sum(p.id == target for p in s.servers) != 1:
                 raise ValueError("Expected exactly one matching VPN profile")
@@ -386,8 +389,7 @@ class Network(Setting):
         path = network_path(old.network)
         other = network_path(old.network[:-2] + ("5g" if old.network.endswith("2g") else "2g"))
         before = await safe_call(call, "request", path, "operation=read")
-        if network_state(old.network, before) != old:
-            raise RuntimeError("Wireless network changed since planning")
+        unchanged_row("Wireless network", old, network_state(old.network, before))
         changes = {}
         if old.enabled != new.enabled:
             changes["enable"] = "on" if new.enabled else "off"
