@@ -24,22 +24,6 @@ jobs:
       - run: pytest -q python/tests
       - run: python python/generate_docs.py --check
 
-  upstream-discovery:
-    # Fork Actions are not enabled yet; exercise its read-only detector in
-    # the provider without attempting any router login.
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          repository: repparw/TP-Link-Archer-C6U
-          ref: c6fb9afa069c32adc99053210e4276b64ca4926a
-      - uses: actions/setup-python@v6
-        with:
-          python-version: '3.12'
-      - run: python -m pip install -e . pytest flake8
-      - run: python -m flake8 tplinkrouterc6u/discovery.py test/test_discovery.py
-      - run: python -m pytest -q test/test_discovery.py
-
   schema-smoke:
     # No router connection: check that the Python executable actually speaks
     # Terraform Plugin Protocol 6 and exposes the expected schema.
@@ -96,31 +80,43 @@ jobs:
           assert "tplink_port_forward" in schemas[0]["resource_schemas"]
           PY
 
-  upstream-dhcp:
-    # Read-only upstream method tests: this fork's own Actions are disabled.
+  upstream:
+    name: ${{ matrix.name }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: upstream-discovery
+            source: tplinkrouterc6u/discovery.py
+            tests: test/test_discovery.py
+          - name: upstream-dhcp
+            source: tplinkrouterc6u/client/c6u.py
+            tests: test/test_client_c6u.py
+          - name: upstream-sg-regressions
+            source: tplinkrouterc6u/client/sg.py
+            tests: >-
+              test/test_client_sg.py test/test_session_expired.py
+              test/test_status_regressions.py test/test_mesh_regressions.py
+              test/test_blacklist_regressions.py
     steps:
       - uses: actions/checkout@v6
         with:
-          repository: repparw/TP-Link-Archer-C6U
-          ref: becf727f533430bac348ad1a1e7cc7404b980c34
-      - uses: actions/setup-python@v6
-        with:
-          python-version: '3.12'
-      - run: python -m pip install -e . pytest flake8
-      - run: python -m flake8 tplinkrouterc6u/client/c6u.py test/test_dhcp_update.py
-      - run: python -m pytest -q test/test_dhcp_update.py
-
-  upstream-sg-regressions:
-    runs-on: ubuntu-latest
-    steps:
+          persist-credentials: false
+      - id: pin
+        run: echo "lock=$(jq -c . python/dependency-lock.json)" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v6
         with:
-          repository: repparw/TP-Link-Archer-C6U
-          ref: becf727f533430bac348ad1a1e7cc7404b980c34
+          repository: ${{ fromJSON(steps.pin.outputs.lock).repository }}
+          ref: ${{ fromJSON(steps.pin.outputs.lock).commit }}
+          path: client
+          persist-credentials: false
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
-      - run: python -m pip install -e . pytest flake8
-      - run: python -m flake8 tplinkrouterc6u/client/sg.py test/test_sg_session_timeout.py test/test_status_regressions.py test/test_mesh_regressions.py test/test_blacklist_regressions.py
-      - run: python -m pytest -q test/test_sg_session_timeout.py test/test_status_regressions.py test/test_mesh_regressions.py test/test_blacklist_regressions.py
+      - name: Test the pinned client
+        working-directory: client
+        run: |
+          python -m pip install -e . pytest flake8
+          python -m flake8 ${{ matrix.source }} ${{ matrix.tests }}
+          python -m pytest -q ${{ matrix.tests }}

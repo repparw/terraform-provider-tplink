@@ -32,8 +32,7 @@ class TPLinkProvider(BaseProvider):
 
     async def configure(self, config):
         await super().configure(config)
-        # This POC intentionally selects SG explicitly until passive-first
-        # discovery is upstream. Never call the legacy get_client() detector.
+        # Select SG directly to avoid probing other families with credentials.
         router = TplinkRouterSG(
             config.host, config.password,
             username=config.username,

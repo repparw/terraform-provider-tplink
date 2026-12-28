@@ -1,4 +1,4 @@
-"""Fail builds if the reviewed fork branch drifts from the pinned SHA."""
+"""Fail builds if the reviewed upstream tag drifts from the pinned SHA."""
 import json
 from pathlib import Path
 import re
@@ -36,4 +36,4 @@ def check(root: Path, *, remote=True):
 
 if __name__ == "__main__":
     check(Path(__file__).resolve().parent.parent)
-    print("Pinned library branch matches immutable reviewed SHA")
+    print("Pinned library tag matches immutable reviewed SHA")

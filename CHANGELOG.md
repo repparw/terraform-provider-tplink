@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Switch to upstream [tplinkrouterc6u v5.48.0](https://github.com/AlexandrErohin/TP-Link-Archer-C6U/tree/v5.48.0).
+  Device Isolation reads now recover from an expired session. VPN device
+  assignments use the client’s updated request format.
+
 - After a router login fails, queued operations now report the failure
   without attempting another login for the same provider configuration.
   This reduces the risk of locking out the router admin account during a

@@ -108,6 +108,17 @@ def license_files(distribution):
                 yield name, path.read_bytes()
 
 
+def router_source(lock, directory):
+    """Fetch the exact branch or lightweight tag, then verify its commit before archiving."""
+    command("git", "init", "--quiet", "--bare", directory)
+    command("git", "fetch", "--quiet", "--no-tags", "--depth=1",
+            f"https://github.com/{lock['repository']}.git", lock["ref"], cwd=directory)
+    actual = command("git", "rev-parse", "FETCH_HEAD^{commit}", cwd=directory).decode().strip()
+    if actual != lock["commit"]:
+        raise RuntimeError("Pinned router source differs from reviewed commit")
+    return command("git", "archive", "--format=tar.gz", actual, cwd=directory)
+
+
 def collect(version, platform, root=ROOT):
     if not VERSION.fullmatch(version) or platform not in PLATFORMS:
         raise ValueError("Invalid release version or platform")
@@ -119,22 +130,14 @@ def collect(version, platform, root=ROOT):
 
     with tempfile.TemporaryDirectory(prefix="tplink-sources-") as work:
         temp = Path(work)
-        fork = temp / "router-library"
-        command("git", "clone", "--quiet", "--depth", "1",
-                "--branch", lock["ref"].removeprefix("refs/heads/"),
-                f"https://github.com/{lock['repository']}.git", fork)
-        actual = command("git", "rev-parse", "HEAD", cwd=fork).decode().strip()
-        if actual != lock["commit"]:
-            raise RuntimeError("Pinned router source differs from reviewed commit")
+        library_source = router_source(lock, temp / "router-library")
         own_source = command("git", "archive", "--format=tar.gz",
                              "HEAD", "python", cwd=root)
-        fork_source = command("git", "archive", "--format=tar.gz",
-                              "HEAD", cwd=fork)
 
         inventory = []
         with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as archive:
             archive.writestr("sources/provider-repository.tar.gz", own_source)
-            archive.writestr("sources/tplinkrouterc6u-pinned.tar.gz", fork_source)
+            archive.writestr("sources/tplinkrouterc6u-pinned.tar.gz", library_source)
             archive.write(root / "python" / "LICENSE", "LICENSE")
             archive.write(root / "python" / "NOTICE.md", "NOTICE.md")
             for name, dist in sorted(found.items()):

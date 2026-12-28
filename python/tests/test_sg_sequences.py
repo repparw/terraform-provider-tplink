@@ -12,7 +12,7 @@ from tplinkrouterc6u.common.exception import ClientError
 
 from tplink_py import TPLinkProvider
 from tplink_py.dhcp_reservation import DHCPConfig, DHCPReservation, DHCPState
-from tplink_py.settings import ClientConfig, VPNClient
+from tplink_py.settings import ClientConfig, Isolation, Switch, VPNClient
 
 
 EXPIRED = {"success": False, "errorcode": "timeout", "detail": "private response"}
@@ -131,6 +131,26 @@ def test_repeated_expiry_hides_response(sg):
     assert caught.value.__context__ is None
     client.router.authorize.assert_called_once()
     assert not client._authenticated
+
+
+def test_isolation_read_renews_expired_session(sg):
+    # Upstream reports expiry even when the form uses ignore_errors=True.
+    client, replies = sg
+    replies(EXPIRED, ok({"enable": True}), ok([]))
+    state = asyncio.run(Isolation().import_state(None, "router"))
+    assert state.enabled is True
+    client.router.authorize.assert_called_once()
+
+
+def test_isolation_write_expiry_during_internal_readback(sg):
+    client, replies = sg
+    replies(ok({"enable": False}), ok([]), ok({}), EXPIRED)
+    ctx = SimpleNamespace(state=Switch(False), config=Switch(True))
+    with pytest.raises(RuntimeError, match="Refresh before retrying"):
+        asyncio.run(Isolation()._update_apply(ctx))
+    assert not client._authenticated
+    client.router.authorize.assert_not_called()
+    assert sum("operation=write" in c.args[1] for c in client.router.request.call_args_list) == 1
 
 
 def test_vpn_profile_change_during_renewal_stops_before_write(sg):

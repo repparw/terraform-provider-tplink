@@ -16,7 +16,7 @@ commit and check which cases they actually exercise.
   For writes, check read-back and distinguish explicit session expiry from a
   timeout after the router may have committed. Assert that a timeout never
   replays the write. For a dependency change, run `python python/check_dependency_pin.py`
-  with network access and check the tests against the pinned fork revision.
+  with network access and check the tests against the pinned upstream revision.
 - **Schema or state.** Follow [schema-smoke](../../../.github/workflows/python-ci.yml)
   and the [mock lifecycle](../../../.github/workflows/python-terraform-acceptance.yml).
   Use disposable state, the workflow's mock site, a fresh `TPLINK_MOCK_STORE`
