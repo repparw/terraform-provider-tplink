@@ -42,7 +42,9 @@ history.
    After registry publication, independently test fresh `terraform init` and
    `tofu init` with the real registry source addresses and clean caches.
 7. Configure the GitHub Actions `publish` environment with mandatory maintainer
-   approval and restricted trusted tag-creation permissions. Store
+   approval and restrict deployments to tags matching `v[0-9]*`. Protect
+   these tags against updates and deletion. If tag creation is restricted,
+   allow the cut workflow to create them with its repository token. Store
    `GPG_PRIVATE_KEY` and `PASSPHRASE` as environment secrets. Use an RSA/DSA
    GPG signing key (not an ECC-only key) for Terraform Registry compatibility.
    Register its public key with Terraform Registry and separately with OpenTofu.
@@ -65,12 +67,14 @@ changes, even when a rerun keeps the same run ID.
 
 The workflow creates an unsigned annotated tag and dispatches the build
 with the repository token. Only the cut job needs `contents: write` and
-`actions: write`. Restrict the protected `publish` environment to `v*` tags.
-Keep updates and deletion blocked for `v[0-9]*` tags. Publication checks
-the remote tag against the build commit again after approval.
+`actions: write`. The cut stops if a branch or tag already uses the version
+name. After approval, publication checks the remote tag against the build
+commit. Versions such as `1.2.3-rc.1` publish as prereleases and cannot
+become the latest stable release.
+
 If a cut fails before tagging, start a fresh dispatch. Reruns cannot tag.
 If dispatch fails after tagging, check Actions for an existing run before
-retrying with `gh workflow run python-release.yml --ref vX.Y.Z`.
+retrying with `gh workflow run python-release.yml --ref refs/tags/vX.Y.Z`.
 Never move or recreate the tag.
 
 The `.github/workflows/python-release.yml` workflow builds four

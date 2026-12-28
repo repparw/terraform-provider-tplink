@@ -53,6 +53,11 @@ jobs:
           [[ "$CONFIRMED" == true ]] || { echo "::error::Confirm the Alpha check first"; exit 1; }
           [[ "$SHA" =~ ^[0-9a-f]{40}$ && "$PACKAGE_RUN" =~ ^[1-9][0-9]*$ ]]
           python -c 'import os; from python.package_release import validate_version; validate_version(os.environ["VERSION"])'
+          if git show-ref --verify --quiet "refs/remotes/origin/v$VERSION" ||
+             git show-ref --verify --quiet "refs/tags/v$VERSION"; then
+            echo "::error::A branch or tag named v$VERSION already exists. Check Actions before retrying."
+            exit 1
+          fi
           git rev-list --first-parent HEAD | grep -Fx "$SHA"
           git switch --detach "$SHA"
           yq -e '.on | has("workflow_dispatch")' .github/workflows/python-release.yml
@@ -111,4 +116,7 @@ jobs:
           gh api "repos/$GH_REPO/git/refs" -f ref="refs/tags/$tag" -f sha="$object"
 
           # A push made with GITHUB_TOKEN does not trigger the tag workflow.
-          gh workflow run python-release.yml --ref "$tag"
+          gh workflow run python-release.yml --ref "refs/tags/$tag" || {
+            echo "::error::Tag $tag was created at $SHA. Check Actions before retrying the build. Do not recreate the tag."
+            exit 1
+          }
