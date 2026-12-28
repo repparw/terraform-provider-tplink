@@ -1,6 +1,8 @@
 name: Python provider frozen executable
 
 on:
+  push:
+    branches: [main]
   pull_request:
     paths:
       - 'python/tplink_py/**'
@@ -16,8 +18,10 @@ on:
       - 'python/terraform-registry-manifest.json'
       - 'python/NOTICE.md'
       - '.github/workflows/python-release.yml'
+      - '.github/workflows/python-release-cut.yml'
       - 'python/launcher.py'
       - '.github/workflows/python-package.yml'
+  workflow_dispatch: {}
 
 permissions:
   contents: read
