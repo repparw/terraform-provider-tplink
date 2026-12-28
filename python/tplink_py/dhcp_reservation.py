@@ -45,7 +45,7 @@ def state_from_reservation(row, configured_mac=None):
 
 
 async def verified_reservation(call, mac, expected=None, configured_mac=None):
-    rows = await call("get_ipv4_reservations")
+    rows = await safe_call(call, "get_ipv4_reservations")
     match = select_reservation(rows, mac)
     if expected is not None:
         if match is None:

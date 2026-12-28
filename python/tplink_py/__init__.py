@@ -6,7 +6,7 @@ existing tplinkrouterc6u protocol implementation, never a second Go client.
 import asyncio
 import os
 
-from tplinkrouterc6u.common.exception import SessionExpired
+from tplinkrouterc6u.common.exception import ClientError, SessionExpired
 
 from pyvider.providers import BaseProvider, ProviderMetadata, register_provider
 from tplinkrouterc6u import TplinkRouterSG
@@ -77,12 +77,15 @@ class TPLinkProvider(BaseProvider):
                     getattr(self.router, method), *args, **kwargs)
             except SessionExpired:
                 self._authenticated = False
-                if not retry_session:
-                    break
-                retry_session = False
-        # Upstream includes the raw response in SessionExpired. Keep its
-        # type, but leave the exception handler before raising a safe error.
-        raise SessionExpired("Router session expired. Refresh before retrying.")
+                if retry_session:
+                    retry_session = False
+                    continue
+                error = SessionExpired("Router session expired. Refresh before retrying.")
+            except ClientError:
+                error = ClientError(f"Router operation {method} failed. Refresh before retrying.")
+            # The client may include raw responses. Leave the handler so the
+            # original exception cannot surface through __context__.
+            raise error
 
     async def close(self):
         if self.router is not None:

@@ -49,4 +49,5 @@ async def safe_call(call, method, *args, **kwargs):
     except RouterLoginError:
         raise
     except Exception:
-        raise RuntimeError(f"Router operation {method} failed. Refresh before retrying.") from None
+        pass  # Leave the handler so the raw response is absent from __context__.
+    raise RuntimeError(f"Router operation {method} failed. Refresh before retrying.") from None

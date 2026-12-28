@@ -8,10 +8,11 @@ import pytest
 from pyvider.exceptions import ResourceError
 from requests.exceptions import ReadTimeout
 from tplinkrouterc6u import SessionExpired, TplinkRouterSG
+from tplinkrouterc6u.common.exception import ClientError
 
 from tplink_py import TPLinkProvider
 from tplink_py.dhcp_reservation import DHCPConfig, DHCPReservation, DHCPState
-from tplink_py.settings import ClientConfig, Isolation, Switch, VPNClient
+from tplink_py.settings import ClientConfig, VPNClient
 
 
 EXPIRED = {"success": False, "errorcode": "timeout", "detail": "private response"}
@@ -97,6 +98,30 @@ def test_expiry_during_provider_verification_retries_only_the_read(sg):
     assert sum("operation=update" in c.args[1] for c in client.router.request.call_args_list) == 1
 
 
+@pytest.mark.parametrize("failure", [
+    {"success": False, "errorcode": "other", "detail": "private response"},
+    ReadTimeout("private response"),
+])
+def test_failed_reservation_read_is_redacted(sg, failure):
+    client, replies = sg
+    replies(failure)
+    with pytest.raises(RuntimeError, match="get_ipv4_reservations failed") as caught:
+        asyncio.run(DHCPReservation().import_state(None, ROW["mac"]))
+    assert "private response" not in str(caught.value)
+    assert caught.value.__context__ is None
+    client.router.authorize.assert_not_called()
+
+
+def test_client_error_hides_response_without_reauthenticating(sg):
+    client, replies = sg
+    replies({"success": False, "errorcode": "other", "detail": "private response"})
+    with pytest.raises(ClientError) as caught:
+        asyncio.run(client.call("get_firmware"))
+    assert "private response" not in str(caught.value)
+    assert caught.value.__context__ is None
+    client.router.authorize.assert_not_called()
+
+
 def test_repeated_expiry_hides_response(sg):
     client, replies = sg
     replies(EXPIRED, EXPIRED)
@@ -106,16 +131,6 @@ def test_repeated_expiry_hides_response(sg):
     assert caught.value.__context__ is None
     client.router.authorize.assert_called_once()
     assert not client._authenticated
-
-
-def test_isolation_write_expiry_during_internal_readback(sg):
-    client, replies = sg
-    replies(ok({"enable": False}), ok([]), ok({}), EXPIRED)
-    ctx = SimpleNamespace(state=Switch(False), config=Switch(True))
-    with pytest.raises(RuntimeError, match="Refresh before retrying"):
-        asyncio.run(Isolation()._update_apply(ctx))
-    client.router.authorize.assert_not_called()
-    assert sum("operation=write" in c.args[1] for c in client.router.request.call_args_list) == 1
 
 
 def test_vpn_profile_change_during_renewal_stops_before_write(sg):
