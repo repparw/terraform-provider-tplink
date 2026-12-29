@@ -110,20 +110,21 @@ def render_imports(dhcp, rules):
 
 def write_private(path: Path, content: str) -> None:
     """Write with restrictive permissions, replacing via same-directory rename."""
-    with tempfile.NamedTemporaryFile(
+    file = tempfile.NamedTemporaryFile(
         mode="w", encoding="utf-8", dir=path.parent,
         prefix=f".{path.name}.", delete=False,
-    ) as file:
-        temp = Path(file.name)
-        os.chmod(temp, 0o600)
-        try:
+    )
+    temp = Path(file.name)
+    try:
+        with file:
+            os.chmod(temp, 0o600)
             file.write(content)
             file.flush()
             os.fsync(file.fileno())
-        except BaseException:
-            temp.unlink(missing_ok=True)
-            raise
-    os.replace(temp, path)
+        os.replace(temp, path)
+    except BaseException:
+        temp.unlink(missing_ok=True)
+        raise
 
 
 def read_router(host, password, timeout):
