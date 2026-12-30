@@ -1,18 +1,24 @@
 ---
 page_title: "tplink_dhcp_server Resource - tplink"
 description: |-
-  Enable or disable DHCP without changing the address pool.
+  Manage the IPv4 DHCP server and the DNS servers it advertises to clients.
 ---
 
 # tplink_dhcp_server (Resource)
 
-Enable or disable DHCP without changing the address pool. Disabling DHCP can prevent clients from obtaining addresses.
+Manage the IPv4 DHCP server and the DNS servers it advertises to clients. Disabling DHCP can prevent clients from obtaining addresses.
+
+Omit either DNS address to keep its current value. Set it to `""` to clear the override.
+Clients typically receive the new addresses at lease renewal. This setting leaves WAN DNS,
+IPv6 advertisements and DNS encryption unchanged.
 
 ## Example Usage
 
 ```terraform
 resource "tplink_dhcp_server" "example" {
-  enabled = true
+  enabled       = true
+  primary_dns   = "9.9.9.9"
+  secondary_dns = "1.1.1.2"
 }
 ```
 
@@ -30,3 +36,8 @@ terraform import tplink_dhcp_server.example router
 ### Required
 
 - `enabled` (Boolean) Whether this service is enabled.
+
+### Optional
+
+- `primary_dns` (String) Primary IPv4 DNS server advertised to DHCP clients.
+- `secondary_dns` (String) Secondary IPv4 DNS server advertised to DHCP clients.

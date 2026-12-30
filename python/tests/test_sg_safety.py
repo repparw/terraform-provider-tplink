@@ -2,14 +2,16 @@
 import asyncio
 from types import SimpleNamespace as Obj
 from unittest.mock import Mock, patch
+from urllib.parse import parse_qsl
 
 import pytest
+from pyvider.exceptions import ResourceError
 from tplinkrouterc6u import SessionExpired, TplinkRouterSG
 
 from tplink_py import TPLinkProvider
 from tplink_py.observations import MeshClients, Nodes, VPNServerData
 from tplink_py.settings import (
-    AccessControl, Block, BlockedDevice, DHCPServer, Isolation, ServerConfig, Switch, VPNClient, VPNServer,
+    AccessControl, Block, BlockedDevice, DHCPConfig, DHCPServer, Isolation, ServerConfig, Switch, VPNClient, VPNServer,
 )
 
 
@@ -106,3 +108,72 @@ def test_vpn_data_source_counts_pptp_when_openvpn_is_empty(client):
     client.router.request.side_effect = [{"enabled": "off"}, {"enabled": "on"}, {}, {"list": [{}, {}]}]
     state = asyncio.run(VPNServerData().read(None))
     assert (state.openvpn_clients, state.pptp_clients) == (0, 2)
+
+
+@pytest.fixture
+def dhcp(client):
+    row = dict(enable="on", leasetime="120", ipaddr_start="192.168.0.2", ipaddr_end="192.168.0.253",
+               gateway="", domain="example.test", pri_dns="9.9.9.9", snd_dns="1.1.1.2")
+    client.router.get_ipv4_status = Mock(return_value=Obj(lan_ipv4_dhcp_enable=True))
+    return row
+
+
+@pytest.mark.parametrize("value", ["", "149.112.112.112"])
+def test_dhcp_dns_preserves_omitted_fields_and_pool(client, dhcp, value):
+    updated = dict(dhcp, snd_dns=value)
+    client.router.request.side_effect = [dhcp, dhcp, {}, updated, updated]
+    ctx = Obj(state=DHCPConfig(True, "9.9.9.9", "1.1.1.2"), config=DHCPConfig(True, secondary_dns=value))
+    actual, _ = asyncio.run(DHCPServer()._update_apply(ctx))
+    assert actual == DHCPConfig(True, "9.9.9.9", value)
+    path, body = client.router.request.call_args_list[2].args
+    assert path == client.router._url_ipv4_dhcps_write
+    assert dict(parse_qsl(body, keep_blank_values=True)) == dict(updated, operation="write")
+
+
+@pytest.mark.parametrize("value", ["::1", "0.0.0.0", "224.0.0.1", "255.255.255.255", "bad"])
+def test_invalid_dhcp_dns(value):
+    assert asyncio.run(DHCPServer()._validate_config(DHCPConfig(True, value)))
+
+
+@pytest.mark.parametrize("missing", ["gateway", "leasetime", "pri_dns", "snd_dns"])
+def test_incomplete_dhcp_form_refuses_write(client, dhcp, missing):
+    del dhcp[missing]
+    client.router.request.return_value = dhcp
+    ctx = Obj(state=DHCPConfig(True, "9.9.9.9", "1.1.1.2"), config=DHCPConfig(True, "149.112.112.112"))
+    with pytest.raises(RuntimeError, match="Incomplete"):
+        asyncio.run(DHCPServer()._update_apply(ctx))
+    assert all(c.args[1] == "operation=read" for c in client.router.request.call_args_list)
+
+
+def test_dhcp_dns_checks_pool_after_write(client, dhcp):
+    client.router.request.side_effect = [dhcp, {}, dict(dhcp, pri_dns="", leasetime="60")]
+    with pytest.raises(RuntimeError, match="Unexpected change"):
+        asyncio.run(DHCPServer().write(client.call, DHCPConfig(True, "9.9.9.9", "1.1.1.2"),
+                                      DHCPConfig(True, "", "1.1.1.2")))
+
+
+def test_dhcp_dns_expired_write_is_not_replayed(client, dhcp):
+    client.router.request.side_effect = [dhcp, SessionExpired()]
+    with pytest.raises(RuntimeError, match="request failed"):
+        asyncio.run(DHCPServer().write(client.call, DHCPConfig(True, "9.9.9.9", "1.1.1.2"),
+                                      DHCPConfig(True, "", "1.1.1.2")))
+    assert client.router.request.call_count == 2
+
+
+def test_dhcp_dns_drift_between_reads_aborts(client, dhcp):
+    client.router.request.side_effect = [dhcp, dict(dhcp, snd_dns="149.112.112.112")]
+    ctx = Obj(state=DHCPConfig(True, "9.9.9.9", "1.1.1.2"), config=DHCPConfig(True, ""))
+    with pytest.raises(ResourceError, match="replan"):
+        asyncio.run(DHCPServer()._update_apply(ctx))
+    assert client.router.request.call_count == 2
+
+
+def test_dhcp_toggle_preserves_unmanaged_dns(client, dhcp):
+    updated = dict(dhcp, enable="off")
+    client.router.get_ipv4_status.side_effect = [Obj(lan_ipv4_dhcp_enable=True), Obj(lan_ipv4_dhcp_enable=False)]
+    client.router.request.side_effect = [dhcp, dhcp, dhcp, {}, updated, updated]
+    ctx = Obj(state=DHCPConfig(True, "9.9.9.9", "1.1.1.2"), config=DHCPConfig(False))
+    actual, _ = asyncio.run(DHCPServer()._update_apply(ctx))
+    assert actual == DHCPConfig(False, "9.9.9.9", "1.1.1.2")
+    body = dict(parse_qsl(client.router.request.call_args_list[3].args[1]))
+    assert body["pri_dns"] == "9.9.9.9" and body["snd_dns"] == "1.1.1.2"
