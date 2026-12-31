@@ -4,13 +4,16 @@ Writes inventory.auto.tfvars and imports.tf after one complete router read.
 Both generated files contain private LAN inventory and must stay gitignored.
 """
 import argparse
+from contextlib import suppress
 import json
 import os
 from pathlib import Path
 import re
 import tempfile
 
+from requests.exceptions import RequestException
 from tplinkrouterc6u import TplinkRouterSG
+from tplinkrouterc6u.common.exception import ClientError, ClientException
 
 from tplink_py.capability import DEFAULT_TIMEOUT
 
@@ -128,15 +131,19 @@ def write_private(path: Path, content: str) -> None:
 
 def read_router(host, password, timeout):
     router = TplinkRouterSG(host, password, timeout=timeout)
-    router.authorize()
-    try:
-        firmware = router.get_firmware()
-        dhcp, rules = inventory_rows(
-            router.get_ipv4_reservations(), router.get_ipv4_port_forwards()
-        )
-        return firmware, dhcp, rules
-    finally:
-        router.logout()
+    # The standalone CLI bypasses the provider. Never chain a session URL
+    # or a raw router response into its traceback, including on logout.
+    with suppress(ClientException, RequestException):
+        router.authorize()
+        try:
+            firmware = router.get_firmware()
+            dhcp, rules = inventory_rows(
+                router.get_ipv4_reservations(), router.get_ipv4_port_forwards()
+            )
+            return firmware, dhcp, rules
+        finally:
+            router.logout()
+    raise ClientError("Router inventory failed. Check connectivity and router access.")
 
 
 def main(argv=None):

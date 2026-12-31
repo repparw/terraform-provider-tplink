@@ -78,7 +78,8 @@ def test_never_replays_uncertain_timeouts(provider_instance, error):
     provider_instance._authenticated = True
 
     import asyncio
-    with pytest.raises(type(error)):
+    expected = ClientError if isinstance(error, ReadTimeout) else type(error)
+    with pytest.raises(expected):
         asyncio.run(provider_instance.call("add_ipv4_port_forward", "test"))
 
     assert router.add_ipv4_port_forward.call_count == 1
@@ -150,3 +151,22 @@ def test_failed_session_renewal_stops_until_reconfigured(provider_instance):
         replacement.authorize.assert_called_once()
 
     asyncio.run(scenario())
+
+
+def test_close_does_not_log_back_in_after_expiry(provider_instance):
+    import asyncio
+
+    router = provider_instance.router
+    provider_instance._authenticated = True
+
+    async def scenario():
+        async with provider_instance.lock:
+            closing = asyncio.create_task(provider_instance.close())
+            await asyncio.sleep(0)  # Let close queue behind the in-flight request.
+            provider_instance._authenticated = False
+        await closing
+
+    asyncio.run(scenario())
+    router.authorize.assert_not_called()
+    router.logout.assert_not_called()
+    assert provider_instance.router is None
