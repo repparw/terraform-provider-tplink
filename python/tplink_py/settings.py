@@ -1,4 +1,5 @@
 """Existing router settings. Import adopts a setting and destroy forgets it."""
+from ipaddress import IPv4Address
 from types import SimpleNamespace
 from typing import Literal, get_args
 from urllib.parse import urlencode
@@ -79,23 +80,71 @@ class Setting(BaseResource):
         return actual
 
 
+@define
+class DHCPConfig(Switch):
+    primary_dns: str | None = option("Primary IPv4 DNS server advertised to DHCP clients.", default=None)
+    secondary_dns: str | None = option("Secondary IPv4 DNS server advertised to DHCP clients.", default=None)
+
+
+def dhcp_config(row):
+    if row.get("enable") not in ("on", "off") or not all(
+        isinstance(row.get(key), str) for key in ("pri_dns", "snd_dns")
+    ):
+        raise RuntimeError("Incomplete DHCP server settings")
+    return DHCPConfig(row["enable"] == "on", row["pri_dns"], row["snd_dns"])
+
+
 @register_resource("tplink_dhcp_server")
 class DHCPServer(Setting):
+    config_class = state_class = DHCPConfig
+
+    async def _validate_config(self, config):
+        errors = []
+        for name in ("primary_dns", "secondary_dns"):
+            value = getattr(config, name)
+            if value not in (None, ""):
+                try:
+                    address = IPv4Address(value)
+                    if address.is_unspecified or address.is_multicast or address == IPv4Address("255.255.255.255"):
+                        raise ValueError
+                except ValueError:
+                    errors.append(f"{name} must be a unicast IPv4 address or an empty string")
+        return errors
+
     async def fetch(self, call, key):
         s = await safe_call(call, "get_ipv4_status")
         if s.lan_ipv4_dhcp_enable is None:
             raise RuntimeError("Missing DHCP server status")
-        return Switch(s.lan_ipv4_dhcp_enable)
+        row = await safe_call(call, "request", provider().router._url_ipv4_dhcps, "operation=read")
+        current = dhcp_config(row)
+        if current.enabled != s.lan_ipv4_dhcp_enable:
+            raise RuntimeError("Inconsistent DHCP server status")
+        return current
 
     async def write(self, call, old, new):
-        path = provider().router._url_ipv4_dhcps
+        router = provider().router
+        path = router._url_ipv4_dhcps
         before = await safe_call(call, "request", path, "operation=read")
-        if before.get("enable") != ("on" if old.enabled else "off"):
-            raise RuntimeError("Inconsistent DHCP server status")
-        await safe_call(call, "set_ipv4_dhcps", new.enabled, retry_session=False)
+        unchanged_row("DHCP server", old, dhcp_config(before))
+        expected = {**before, "enable": "on" if new.enabled else "off",
+                    "pri_dns": new.primary_dns, "snd_dns": new.secondary_dns}
+        if (old.primary_dns, old.secondary_dns) == (new.primary_dns, new.secondary_dns):
+            await safe_call(call, "set_ipv4_dhcps", new.enabled, retry_session=False)
+        else:
+            # AX23 sends the complete pool and explicit blanks when clearing DNS.
+            keys = ("enable", "ipaddr_start", "ipaddr_end", "leasetime", "gateway", "pri_dns", "snd_dns")
+            if not all(isinstance(before.get(k), str) for k in keys) or not all(
+                before[k] for k in ("ipaddr_start", "ipaddr_end", "leasetime")
+            ):
+                raise RuntimeError("Incomplete DHCP pool settings")
+            payload = {k: expected[k] for k in keys}
+            if before.get("domain"):
+                payload["domain"] = before["domain"]
+            await safe_call(call, "request", router._url_ipv4_dhcps_write,
+                            urlencode({"operation": "write", **payload}), retry_session=False)
         after = await safe_call(call, "request", path, "operation=read")
-        if after != {**before, "enable": "on" if new.enabled else "off"}:
-            raise RuntimeError("Unexpected change to DHCP pool settings")
+        if after != expected:
+            raise RuntimeError("Unexpected change to DHCP server settings")
 
 
 @register_resource("tplink_device_isolation")

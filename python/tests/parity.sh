@@ -7,7 +7,11 @@ mkdir -p "$RUNNER_TEMP/parity"
 cd "$RUNNER_TEMP/parity"
 sed '/^resource /,$d' ../lifecycle/main.tf > main.tf
 cat >> main.tf <<'HCL'
-resource "tplink_dhcp_server" "test" { enabled = false }
+resource "tplink_dhcp_server" "test" {
+  enabled       = false
+  primary_dns   = "9.9.9.9"
+  secondary_dns = "1.1.1.2"
+}
 resource "tplink_access_control" "test" { enabled = true }
 resource "tplink_device_isolation" "test" { enabled = true }
 resource "tplink_vpn_server" "test" {
@@ -70,6 +74,8 @@ import json
 state = Path("state.json").read_text()
 assert "mock-secret" not in state
 rows = json.loads(state)["values"]["root_module"]["resources"]
+dhcp = next(r["values"] for r in rows if r["type"] == "tplink_dhcp_server")
+assert not dhcp["enabled"] and dhcp["primary_dns"] == "9.9.9.9" and dhcp["secondary_dns"] == "1.1.1.2"
 data = {r["type"].removeprefix("tplink_"): r["values"] for r in rows if r["mode"] == "data"}
 assert data["wireless_network"]["ssid"] == "Office & Lab + 5G"
 assert data["wireless_network"]["security"] == "wpa2_wpa3"
